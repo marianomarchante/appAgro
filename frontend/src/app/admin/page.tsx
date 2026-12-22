@@ -4,14 +4,18 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Building2,
+  Check,
   CheckCircle2,
   Edit3,
+  Eye,
+  EyeOff,
   Loader2,
   Plus,
   Shield,
   Trash2,
   UserPlus,
   Users,
+  X,
   ArrowRightCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -19,6 +23,33 @@ import { useAuth } from "@/components/AuthContext";
 import type { AuthUser, Company } from "@/types/agro";
 
 type AdminTab = "companies" | "users";
+type UserRoleOption = "" | "admin" | "user";
+type CompanyLinkMode = "" | "new" | "existing";
+
+interface PasswordCheck {
+  minLength: boolean;
+  hasUpper: boolean;
+  hasLower: boolean;
+  hasDigit: boolean;
+  noSpaces: boolean;
+  isValid: boolean;
+}
+
+function evaluatePassword(pwd: string): PasswordCheck {
+  const minLength = pwd.length >= 8;
+  const hasUpper = /[A-ZÁÉÍÓÚÜÑ]/.test(pwd);
+  const hasLower = /[a-záéíóúüñ]/.test(pwd);
+  const hasDigit = /\d/.test(pwd);
+  const noSpaces = pwd.length > 0 && !/\s/.test(pwd);
+  return {
+    minLength,
+    hasUpper,
+    hasLower,
+    hasDigit,
+    noSpaces,
+    isValid: minLength && hasUpper && hasLower && hasDigit && noSpaces,
+  };
+}
 
 export default function AdminPage() {
   const router = useRouter();
@@ -47,14 +78,18 @@ export default function AdminPage() {
 
   // Formulario Usuario (crear / editar)
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
-  const [createNewCompanyForUser, setCreateNewCompanyForUser] = useState(true);
+  const [userFormKey, setUserFormKey] = useState(0);
+  const [companyLinkMode, setCompanyLinkMode] = useState<CompanyLinkMode>("");
   const [newUserCompanyName, setNewUserCompanyName] = useState("");
   const [newUserCompanyNif, setNewUserCompanyNif] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [userForm, setUserForm] = useState({
     full_name: "",
     email: "",
     password: "",
-    role: "user" as "admin" | "user",
+    confirm_password: "",
+    role: "" as UserRoleOption,
     company_id: "" as string,
     is_active: true,
   });
@@ -189,26 +224,35 @@ export default function AdminPage() {
 
   function resetUserForm() {
     setEditingUserId(null);
-    setCreateNewCompanyForUser(true);
+    setCompanyLinkMode("");
     setNewUserCompanyName("");
     setNewUserCompanyNif("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setUserForm({
       full_name: "",
       email: "",
       password: "",
-      role: "user",
+      confirm_password: "",
+      role: "",
       company_id: "",
       is_active: true,
     });
+    setUserFormKey((k) => k + 1);
   }
 
   function startEditUser(u: AuthUser) {
     setEditingUserId(u.id);
-    setCreateNewCompanyForUser(false);
+    setCompanyLinkMode("existing");
+    setNewUserCompanyName("");
+    setNewUserCompanyNif("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setUserForm({
       full_name: u.full_name,
       email: u.email,
       password: "",
+      confirm_password: "",
       role: u.role,
       company_id: u.company_id ? String(u.company_id) : "",
       is_active: u.is_active,
@@ -216,21 +260,85 @@ export default function AdminPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  const pwdCheck = evaluatePassword(userForm.password);
+  const requiresPassword = !editingUserId || userForm.password.length > 0 || userForm.confirm_password.length > 0;
+  const passwordsMatch =
+    userForm.password.length > 0 && userForm.password === userForm.confirm_password;
+
   async function handleSaveUser(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
+
+    const fullName = userForm.full_name.trim();
+    const email = userForm.email.trim().toLowerCase();
+
+    if (fullName.length < 2) {
+      setFeedback({ type: "err", text: "Introduce el nombre completo del usuario (mínimo 2 caracteres)." });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setFeedback({ type: "err", text: "Introduce un correo electrónico válido." });
+      return;
+    }
+    if (userForm.role !== "admin" && userForm.role !== "user") {
+      setFeedback({ type: "err", text: "Selecciona el rol del usuario." });
+      return;
+    }
+
+    if (requiresPassword) {
+      if (!pwdCheck.isValid) {
+        setFeedback({
+          type: "err",
+          text: "La contraseña debe tener al menos 8 caracteres, una mayúscula, una minúscula, un número y sin espacios.",
+        });
+        return;
+      }
+      if (!passwordsMatch) {
+        setFeedback({
+          type: "err",
+          text: "Las dos contraseñas no coinciden. Revísalas antes de guardar.",
+        });
+        return;
+      }
+    }
+
+    if (!editingUserId && userForm.role === "user") {
+      if (!companyLinkMode) {
+        setFeedback({
+          type: "err",
+          text: "Indica si quieres crear una empresa nueva o vincular el usuario a una empresa existente.",
+        });
+        return;
+      }
+      if (companyLinkMode === "new" && (!newUserCompanyName.trim() || !newUserCompanyNif.trim())) {
+        setFeedback({
+          type: "err",
+          text: "Indica el Nombre y el NIF de la nueva empresa independiente para este usuario.",
+        });
+        return;
+      }
+      if (companyLinkMode === "existing" && !userForm.company_id) {
+        setFeedback({
+          type: "err",
+          text: "Selecciona una empresa existente para vincular al usuario.",
+        });
+        return;
+      }
+    }
+
+    if (editingUserId && userForm.role === "user" && !userForm.company_id) {
+      setFeedback({
+        type: "err",
+        text: "Un usuario estándar debe permanecer vinculado a una empresa.",
+      });
+      return;
+    }
+
     try {
       let cid: number | null = userForm.company_id ? Number(userForm.company_id) : null;
 
       // Si estamos dando de alta un usuario con empresa nueva independiente, crearla en blanco primero
-      if (!editingUserId && userForm.role === "user" && createNewCompanyForUser) {
-        if (!newUserCompanyName.trim() || !newUserCompanyNif.trim()) {
-          setFeedback({
-            type: "err",
-            text: "Indica el Nombre y el NIF de la nueva empresa independiente para este usuario.",
-          });
-          return;
-        }
+      if (!editingUserId && userForm.role === "user" && companyLinkMode === "new") {
         const createdCompany = await api.adminCreateCompany({
           name: newUserCompanyName.trim(),
           nif: newUserCompanyNif.trim().toUpperCase(),
@@ -240,19 +348,11 @@ export default function AdminPage() {
         cid = createdCompany.id;
       }
 
-      if (userForm.role === "user" && !cid) {
-        setFeedback({
-          type: "err",
-          text: "Selecciona una empresa existente o marca «Crear empresa nueva independiente».",
-        });
-        return;
-      }
-
       if (editingUserId) {
         await api.adminUpdateUser(editingUserId, {
-          full_name: userForm.full_name.trim(),
-          email: userForm.email.trim(),
-          password: userForm.password.trim() || undefined,
+          full_name: fullName,
+          email,
+          password: userForm.password || undefined,
           role: userForm.role,
           company_id: cid,
           is_active: userForm.is_active,
@@ -260,8 +360,8 @@ export default function AdminPage() {
         setFeedback({ type: "ok", text: "Usuario actualizado correctamente." });
       } else {
         await api.adminCreateUser({
-          full_name: userForm.full_name.trim(),
-          email: userForm.email.trim(),
+          full_name: fullName,
+          email,
           password: userForm.password,
           role: userForm.role,
           company_id: cid,
@@ -269,7 +369,10 @@ export default function AdminPage() {
         });
         setFeedback({
           type: "ok",
-          text: "Usuario dado de alta con su empresa completamente aislada y en blanco.",
+          text:
+            userForm.role === "admin"
+              ? "Usuario administrador dado de alta correctamente."
+              : "Usuario dado de alta correctamente con su empresa aislada.",
         });
       }
       resetUserForm();
@@ -333,7 +436,10 @@ export default function AdminPage() {
           </button>
           <button
             type="button"
-            onClick={() => setTab("users")}
+            onClick={() => {
+              setTab("users");
+              if (!editingUserId) resetUserForm();
+            }}
             className={`min-h-[44px] px-4 rounded-xl font-extrabold text-sm inline-flex items-center gap-2 cursor-pointer ${
               tab === "users"
                 ? "bg-[#4A1942] text-white"
@@ -614,7 +720,9 @@ export default function AdminPage() {
         <div className="space-y-6">
           {/* Formulario Alta / Edición de Usuario */}
           <form
+            key={editingUserId ? `edit-user-${editingUserId}` : `create-user-${userFormKey}`}
             onSubmit={handleSaveUser}
+            autoComplete="off"
             className="bg-white border-2 border-[#DFD6CC] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm"
           >
             <h3 className="text-xl font-black text-stone-950 flex items-center gap-2">
@@ -629,8 +737,11 @@ export default function AdminPage() {
                 </label>
                 <input
                   type="text"
+                  name="agro_user_fullname_new"
                   required
-                  placeholder="Ej: Juan García"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   value={userForm.full_name}
                   onChange={(e) => setUserForm({ ...userForm, full_name: e.target.value })}
                   className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-[#DFD6CC] font-bold"
@@ -642,9 +753,14 @@ export default function AdminPage() {
                   Correo electrónico (acceso) *
                 </label>
                 <input
-                  type="email"
+                  type="text"
+                  inputMode="email"
+                  name="agro_user_contact_new"
                   required
-                  placeholder="juan@finca.com"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   value={userForm.email}
                   onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
                   className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-[#DFD6CC] font-bold"
@@ -652,43 +768,162 @@ export default function AdminPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-extrabold text-stone-700 mb-1">
-                  {editingUserId
-                    ? "Nueva contraseña (dejar vacía para no cambiar)"
-                    : "Contraseña inicial (mín. 6) *"}
-                </label>
-                <input
-                  type="password"
-                  required={!editingUserId}
-                  minLength={editingUserId ? 0 : 6}
-                  placeholder={editingUserId ? "••••••••" : "Contraseña segura"}
-                  value={userForm.password}
-                  onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
-                  className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-[#DFD6CC] font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-extrabold text-stone-700 mb-1">Rol</label>
+                <label className="block text-xs font-extrabold text-stone-700 mb-1">Rol *</label>
                 <select
+                  name="agro_user_role_new"
+                  required
                   value={userForm.role}
-                  onChange={(e) =>
-                    setUserForm({ ...userForm, role: e.target.value as "admin" | "user" })
-                  }
+                  onChange={(e) => {
+                    const nextRole = e.target.value as UserRoleOption;
+                    setUserForm({ ...userForm, role: nextRole, company_id: "" });
+                    if (!editingUserId) setCompanyLinkMode("");
+                  }}
                   className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-bold"
                 >
+                  <option value="">-- Selecciona un rol --</option>
                   <option value="user">Usuario (solo ve su empresa)</option>
                   <option value="admin">Administrador (gestiona todo)</option>
                 </select>
               </div>
 
-              {!editingUserId && userForm.role === "user" && (
-                <div className="sm:col-span-2 flex flex-wrap gap-2 items-end">
+              <div>
+                <label className="block text-xs font-extrabold text-stone-700 mb-1">
+                  {editingUserId
+                    ? "Nueva contraseña (dejar vacía para no cambiar)"
+                    : "Contraseña *"}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    name="agro_user_secret_new"
+                    required={!editingUserId}
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    value={userForm.password}
+                    onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                    className="w-full min-h-[46px] pl-3.5 pr-11 rounded-xl border-2 border-[#DFD6CC] font-bold"
+                  />
                   <button
                     type="button"
-                    onClick={() => setCreateNewCompanyForUser(true)}
-                    className={`min-h-[46px] px-4 rounded-xl border-2 text-xs font-extrabold cursor-pointer ${
-                      createNewCompanyForUser
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-stone-600 hover:text-[#4A1942] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-stone-700 mb-1">
+                  {editingUserId ? "Repetir nueva contraseña" : "Repetir contraseña *"}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showConfirmPassword ? "text" : "password"}
+                    name="agro_user_secret_confirm_new"
+                    required={requiresPassword}
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    value={userForm.confirm_password}
+                    onChange={(e) => setUserForm({ ...userForm, confirm_password: e.target.value })}
+                    className={`w-full min-h-[46px] pl-3.5 pr-11 rounded-xl border-2 font-bold ${
+                      userForm.confirm_password.length > 0
+                        ? passwordsMatch
+                          ? "border-[#1E6B43]"
+                          : "border-[#B91C1C]"
+                        : "border-[#DFD6CC]"
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    aria-label={showConfirmPassword ? "Ocultar confirmación" : "Mostrar confirmación"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-stone-600 hover:text-[#4A1942] cursor-pointer"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center pt-5">
+                <label className="inline-flex items-center gap-2 text-sm font-bold text-stone-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={userForm.is_active}
+                    onChange={(e) => setUserForm({ ...userForm, is_active: e.target.checked })}
+                    className="w-5 h-5 accent-[#4A1942]"
+                  />
+                  Usuario activo (puede entrar)
+                </label>
+              </div>
+
+              {/* Reglas mínimas de contraseña y verificación de coincidencia */}
+              {(!editingUserId || requiresPassword) && (
+                <div className="sm:col-span-2 lg:col-span-3 bg-[#FAF8F5] border-2 border-[#EFEAE3] rounded-2xl p-3.5 space-y-2">
+                  <p className="text-xs font-extrabold text-stone-700">
+                    Requisitos mínimos de contraseña:
+                  </p>
+                  <div className="flex flex-wrap gap-2 text-xs font-bold">
+                    {[
+                      { ok: pwdCheck.minLength, label: "Mínimo 8 caracteres" },
+                      { ok: pwdCheck.hasUpper, label: "Una mayúscula (A-Z)" },
+                      { ok: pwdCheck.hasLower, label: "Una minúscula (a-z)" },
+                      { ok: pwdCheck.hasDigit, label: "Un número (0-9)" },
+                      { ok: pwdCheck.noSpaces, label: "Sin espacios" },
+                    ].map((rule) => (
+                      <span
+                        key={rule.label}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
+                          rule.ok
+                            ? "bg-emerald-50 border-emerald-300 text-[#1E6B43]"
+                            : "bg-white border-[#DFD6CC] text-stone-600"
+                        }`}
+                      >
+                        {rule.ok ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5 opacity-40" />}
+                        {rule.label}
+                      </span>
+                    ))}
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
+                        userForm.confirm_password.length === 0
+                          ? "bg-white border-[#DFD6CC] text-stone-600"
+                          : passwordsMatch
+                          ? "bg-emerald-50 border-emerald-300 text-[#1E6B43]"
+                          : "bg-red-50 border-red-300 text-[#B91C1C]"
+                      }`}
+                    >
+                      {passwordsMatch ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <X className="w-3.5 h-3.5" />
+                      )}
+                      {userForm.confirm_password.length === 0
+                        ? "Ambas contraseñas deben coincidir"
+                        : passwordsMatch
+                        ? "Las contraseñas coinciden"
+                        : "Las contraseñas no coinciden"}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {!editingUserId && userForm.role === "user" && (
+                <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2 items-center pt-1">
+                  <span className="text-xs font-extrabold text-stone-700 w-full">
+                    Empresa para este usuario *
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCompanyLinkMode("new")}
+                    className={`min-h-[44px] px-4 rounded-xl border-2 text-xs font-extrabold cursor-pointer ${
+                      companyLinkMode === "new"
                         ? "bg-[#4A1942] text-white border-[#4A1942]"
                         : "bg-[#FAF8F5] text-stone-800 border-[#DFD6CC]"
                     }`}
@@ -697,9 +932,9 @@ export default function AdminPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCreateNewCompanyForUser(false)}
-                    className={`min-h-[46px] px-4 rounded-xl border-2 text-xs font-extrabold cursor-pointer ${
-                      !createNewCompanyForUser
+                    onClick={() => setCompanyLinkMode("existing")}
+                    className={`min-h-[44px] px-4 rounded-xl border-2 text-xs font-extrabold cursor-pointer ${
+                      companyLinkMode === "existing"
                         ? "bg-[#4A1942] text-white border-[#4A1942]"
                         : "bg-[#FAF8F5] text-stone-800 border-[#DFD6CC]"
                     }`}
@@ -709,7 +944,7 @@ export default function AdminPage() {
                 </div>
               )}
 
-              {!editingUserId && userForm.role === "user" && createNewCompanyForUser ? (
+              {!editingUserId && userForm.role === "user" && companyLinkMode === "new" && (
                 <>
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-extrabold text-stone-700 mb-1">
@@ -717,8 +952,9 @@ export default function AdminPage() {
                     </label>
                     <input
                       type="text"
+                      name="agro_new_company_name"
                       required
-                      placeholder="Ej: Finca Los Olivos S.L."
+                      autoComplete="off"
                       value={newUserCompanyName}
                       onChange={(e) => setNewUserCompanyName(e.target.value)}
                       className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-[#4A1942]/50 font-bold"
@@ -730,15 +966,20 @@ export default function AdminPage() {
                     </label>
                     <input
                       type="text"
+                      name="agro_new_company_nif"
                       required
-                      placeholder="Ej: B13999888"
+                      autoComplete="off"
                       value={newUserCompanyNif}
                       onChange={(e) => setNewUserCompanyNif(e.target.value)}
                       className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-[#4A1942]/50 font-bold uppercase"
                     />
                   </div>
                 </>
-              ) : (
+              )}
+
+              {(editingUserId ||
+                userForm.role === "admin" ||
+                (userForm.role === "user" && companyLinkMode === "existing")) && (
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-extrabold text-stone-700 mb-1">
                     Empresa vinculada {userForm.role === "user" ? "*" : "(opcional)"}
@@ -758,24 +999,13 @@ export default function AdminPage() {
                   </select>
                 </div>
               )}
-
-              <div className="flex items-center pt-5">
-                <label className="inline-flex items-center gap-2 text-sm font-bold text-stone-800 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={userForm.is_active}
-                    onChange={(e) => setUserForm({ ...userForm, is_active: e.target.checked })}
-                    className="w-5 h-5 accent-[#4A1942]"
-                  />
-                  Usuario activo (puede entrar)
-                </label>
-              </div>
             </div>
 
             <div className="flex flex-wrap gap-2 pt-2">
               <button
                 type="submit"
-                className="min-h-[48px] px-6 rounded-xl bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] border-2 border-[#D4A72C] font-black text-sm cursor-pointer"
+                disabled={requiresPassword && (!pwdCheck.isValid || !passwordsMatch)}
+                className="min-h-[48px] px-6 rounded-xl bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] border-2 border-[#D4A72C] font-black text-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {editingUserId ? "Guardar usuario" : "Dar de alta usuario"}
               </button>

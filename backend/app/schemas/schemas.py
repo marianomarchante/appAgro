@@ -1,7 +1,22 @@
+import re
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _validate_password_strength(value: str) -> str:
+    if len(value) < 8:
+        raise ValueError("La contraseña debe tener al menos 8 caracteres.")
+    if any(ch.isspace() for ch in value):
+        raise ValueError("La contraseña no puede contener espacios.")
+    if not re.search(r"[A-ZÁÉÍÓÚÜÑ]", value):
+        raise ValueError("La contraseña debe incluir al menos una letra mayúscula.")
+    if not re.search(r"[a-záéíóúüñ]", value):
+        raise ValueError("La contraseña debe incluir al menos una letra minúscula.")
+    if not re.search(r"\d", value):
+        raise ValueError("La contraseña debe incluir al menos un número.")
+    return value
 
 
 # ==============================================================================
@@ -62,19 +77,31 @@ class UserOut(BaseModel):
 class UserCreateAdmin(BaseModel):
     email: str = Field(..., min_length=4, max_length=180)
     full_name: str = Field(..., min_length=2, max_length=140)
-    password: str = Field(..., min_length=6, max_length=120)
+    password: str = Field(..., min_length=8, max_length=120)
     role: Literal["admin", "user"] = "user"
     company_id: int | None = None
     is_active: bool = True
+
+    @field_validator("password")
+    @classmethod
+    def check_password_strength(cls, v: str) -> str:
+        return _validate_password_strength(v)
 
 
 class UserUpdateAdmin(BaseModel):
     email: str | None = Field(default=None, min_length=4, max_length=180)
     full_name: str | None = Field(default=None, min_length=2, max_length=140)
-    password: str | None = Field(default=None, min_length=6, max_length=120)
+    password: str | None = Field(default=None, max_length=120)
     role: Literal["admin", "user"] | None = None
     company_id: int | None = None
     is_active: bool | None = None
+
+    @field_validator("password")
+    @classmethod
+    def check_optional_password_strength(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return None
+        return _validate_password_strength(v)
 
 
 class LoginRequest(BaseModel):
@@ -85,14 +112,24 @@ class LoginRequest(BaseModel):
 class InitialAdminSetupRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=140)
     email: str = Field(..., min_length=4, max_length=180)
-    password: str = Field(..., min_length=6, max_length=120)
+    password: str = Field(..., min_length=8, max_length=120)
     company_name: str = Field(default="Explotación Familiar Principal", min_length=2, max_length=160)
     company_nif: str = Field(default="B00000000", min_length=4, max_length=30)
+
+    @field_validator("password")
+    @classmethod
+    def check_password_strength(cls, v: str) -> str:
+        return _validate_password_strength(v)
 
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(..., min_length=1, max_length=120)
-    new_password: str = Field(..., min_length=6, max_length=120)
+    new_password: str = Field(..., min_length=8, max_length=120)
+
+    @field_validator("new_password")
+    @classmethod
+    def check_password_strength(cls, v: str) -> str:
+        return _validate_password_strength(v)
 
 
 # ==============================================================================

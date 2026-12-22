@@ -78,7 +78,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       if (typeof data?.detail === "string") {
         message = data.detail;
       } else if (Array.isArray(data?.detail)) {
-        message = data.detail.map((d: { msg?: string }) => d.msg).join(", ");
+        message = data.detail
+          .map((d: { msg?: string }) => (d.msg || "").replace(/^Value error,\s*/i, ""))
+          .filter(Boolean)
+          .join(" ");
       }
     } catch {
       // ignorar cuerpo no JSON
