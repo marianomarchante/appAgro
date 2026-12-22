@@ -21,6 +21,7 @@ interface SigpacImportPanelProps {
   externalRecintos: SigpacRecinto[];
   externalLoading: boolean;
   externalError: string | null;
+  existingParcelNames?: string[];
   onRecintosFound: (recintos: SigpacRecinto[]) => void;
   onParcelImported: () => Promise<void>;
 }
@@ -29,6 +30,7 @@ export function SigpacImportPanel({
   externalRecintos,
   externalLoading,
   externalError,
+  existingParcelNames = [],
   onRecintosFound,
   onParcelImported,
 }: SigpacImportPanelProps) {
@@ -332,7 +334,7 @@ export function SigpacImportPanel({
                       onChange={(e) =>
                         setCustomNames((prev) => ({ ...prev, [r.sigpac_ref]: e.target.value }))
                       }
-                      placeholder="Nombre familiar de esta parcela"
+                      placeholder="Nombre identificativo de esta parcela"
                       className="flex-1 min-h-[44px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-bold text-sm"
                     />
                     <button
@@ -353,6 +355,28 @@ export function SigpacImportPanel({
                       {isSaved ? "Guardada en tu finca" : "Añadir a mi explotación"}
                     </button>
                   </div>
+                  {existingParcelNames.length > 0 && !isSaved && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[11px] font-bold text-stone-600">
+                        O agrúpala con una parcela existente:
+                      </span>
+                      {existingParcelNames.map((existingName) => (
+                        <button
+                          key={existingName}
+                          type="button"
+                          onClick={() =>
+                            setCustomNames((prev) => ({
+                              ...prev,
+                              [r.sigpac_ref]: existingName,
+                            }))
+                          }
+                          className="px-2 py-0.5 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-[11px] font-extrabold cursor-pointer transition-colors"
+                        >
+                          {existingName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}

@@ -47,6 +47,7 @@ from app.schemas.schemas import (
     MarketExplainRequest,
     MechanizeHarvestSimRequest,
     ParcelCreate,
+    ParcelGroupRenameRequest,
     ParcelOut,
     ParcelUpdate,
     SimulationExplainRequest,
@@ -824,7 +825,16 @@ def create_parcel(
     company: Company = Depends(get_active_company),
     db: Session = Depends(get_db),
 ):
-    parcel = Parcel(company_id=company.id, **payload.model_dump())
+    data = payload.model_dump()
+    clean_name = data["name"].strip()
+    clean_crop = data["crop_type"].strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="El nombre de la parcela no puede estar vacío.")
+    if not clean_crop:
+        raise HTTPException(status_code=400, detail="El cultivo de la parcela no puede estar vacío.")
+    data["name"] = clean_name
+    data["crop_type"] = clean_crop
+    parcel = Parcel(company_id=company.id, **data)
     db.add(parcel)
     db.commit()
     db.refresh(parcel)
@@ -845,11 +855,47 @@ def update_parcel(
     )
     if not parcel:
         raise HTTPException(status_code=404, detail="Parcela no encontrada.")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    if "name" in updates and updates["name"] is not None:
+        clean_name = updates["name"].strip()
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="El nombre de la parcela no puede estar vacío.")
+        updates["name"] = clean_name
+    if "crop_type" in updates and updates["crop_type"] is not None:
+        clean_crop = updates["crop_type"].strip()
+        if not clean_crop:
+            raise HTTPException(status_code=400, detail="El cultivo de la parcela no puede estar vacío.")
+        updates["crop_type"] = clean_crop
+    for field, value in updates.items():
         setattr(parcel, field, value)
     db.commit()
     db.refresh(parcel)
     return parcel
+
+
+@router.post("/parcels/rename-group")
+def rename_parcel_group(
+    payload: ParcelGroupRenameRequest,
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    clean_name = payload.new_name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="El nombre identificativo no puede estar vacío.")
+
+    unique_ids = list(dict.fromkeys(payload.parcel_ids))
+    parcels = (
+        db.query(Parcel)
+        .filter(Parcel.company_id == company.id, Parcel.id.in_(unique_ids))
+        .all()
+    )
+    if not parcels:
+        raise HTTPException(status_code=404, detail="No se encontraron parcelas válidas para renombrar.")
+
+    for p in parcels:
+        p.name = clean_name
+    db.commit()
+    return {"updated": len(parcels), "new_name": clean_name, "parcel_ids": [p.id for p in parcels]}
 
 
 @router.delete("/parcels/{parcel_id}", status_code=status.HTTP_204_NO_CONTENT)

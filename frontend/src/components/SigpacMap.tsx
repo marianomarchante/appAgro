@@ -11,6 +11,7 @@ import {
   Loader2,
   MapPin,
   MousePointerClick,
+  Pencil,
   Search,
   Trash2,
   X,
@@ -22,6 +23,7 @@ import { formatEuro, formatNumber } from "@/lib/format";
 interface SigpacMapProps {
   parcels: ParcelOverview[];
   selectedParcelId?: number | null;
+  selectedParcelIds?: number[];
   previewRecintos: SigpacRecinto[];
   pickMode: boolean;
   loadingPoint?: boolean;
@@ -31,13 +33,18 @@ interface SigpacMapProps {
   onClearPreview: () => void;
   onParcelSaved: () => Promise<void>;
   onSelectParcel?: (parcel: ParcelOverview | null) => void;
+  onSelectParcelGroup?: (parcels: ParcelOverview[]) => void;
   onOpenParcelAccounts?: (parcel: ParcelOverview) => void;
+  onOpenGroupAccounts?: (groupName: string, parcels: ParcelOverview[]) => void;
+  onRenameParcel?: (parcel: ParcelOverview) => void;
+  onRenameGroup?: (groupName: string, parcels: ParcelOverview[]) => void;
   onDeleteParcel?: (parcel: ParcelOverview) => void;
 }
 
 export function SigpacMap({
   parcels,
   selectedParcelId = null,
+  selectedParcelIds,
   previewRecintos,
   pickMode,
   loadingPoint = false,
@@ -47,7 +54,11 @@ export function SigpacMap({
   onClearPreview,
   onParcelSaved,
   onSelectParcel,
+  onSelectParcelGroup,
   onOpenParcelAccounts,
+  onOpenGroupAccounts,
+  onRenameParcel,
+  onRenameGroup,
   onDeleteParcel,
 }: SigpacMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -166,6 +177,14 @@ export function SigpacMap({
     };
   }, []);
 
+  const activeSelectedIds = React.useMemo(() => {
+    if (selectedParcelIds && selectedParcelIds.length > 0) return selectedParcelIds;
+    if (selectedParcelId !== null) return [selectedParcelId];
+    return [];
+  }, [selectedParcelIds, selectedParcelId]);
+
+  const activeSelectedKey = activeSelectedIds.join(",");
+
   // Revalidar tamaño del lienzo Leaflet cada vez que cambian las barras superiores/inferiores
   useEffect(() => {
     if (!mapRef.current) return;
@@ -173,7 +192,7 @@ export function SigpacMap({
       mapRef.current?.invalidateSize();
     }, 80);
     return () => clearTimeout(t);
-  }, [pickMode, loadingPoint, previewRecintos.length, pointError, selectedParcelId]);
+  }, [pickMode, loadingPoint, previewRecintos.length, pointError, activeSelectedKey]);
 
   // Al activar modo selección, asegurar lindes visibles
   useEffect(() => {
@@ -232,12 +251,13 @@ export function SigpacMap({
     layer.clearLayers();
     parcelLayersByIdRef.current.clear();
     const allBounds = L.latLngBounds([]);
-    let selectedLayer: LeafletNS.GeoJSON | null = null;
-    let selectedBounds: LeafletNS.LatLngBounds | null = null;
+    const selectedSet = new Set(activeSelectedIds);
+    const selectedLayers: LeafletNS.GeoJSON[] = [];
+    const selectedBounds = L.latLngBounds([]);
 
     for (const p of parcels) {
       if (!p.sigpac_geojson) continue;
-      const isSelected = selectedParcelId === p.parcel_id;
+      const isSelected = selectedSet.has(p.parcel_id);
       const baseColor =
         p.dinero_limpio < 0
           ? "#B91C1C"
@@ -298,9 +318,9 @@ export function SigpacMap({
 
         if (isSelected) {
           geoLayer.bringToFront();
-          selectedLayer = geoLayer;
+          selectedLayers.push(geoLayer);
           const sb = geoLayer.getBounds();
-          if (sb.isValid()) selectedBounds = sb;
+          if (sb.isValid()) selectedBounds.extend(sb);
         }
 
         const layerBounds = geoLayer.getBounds();
@@ -313,18 +333,20 @@ export function SigpacMap({
     }
 
     if (previewRecintos.length === 0) {
-      if (selectedBounds && selectedLayer) {
+      if (selectedBounds.isValid() && selectedLayers.length > 0) {
         map.fitBounds(selectedBounds.pad(0.4), { maxZoom: 17, animate: true });
-        try {
-          selectedLayer.openPopup(selectedBounds.getCenter());
-        } catch {
-          // ignorar si el popup no puede abrirse todavía
+        if (selectedLayers.length === 1) {
+          try {
+            selectedLayers[0].openPopup(selectedBounds.getCenter());
+          } catch {
+            // ignorar si el popup no puede abrirse todavía
+          }
         }
       } else if (allBounds.isValid()) {
         map.fitBounds(allBounds.pad(0.25), { maxZoom: 17 });
       }
     }
-  }, [parcels, selectedParcelId, mapReady, previewRecintos.length]);
+  }, [parcels, activeSelectedKey, activeSelectedIds, mapReady, previewRecintos.length]);
 
   // Dibujar recintos SIGPAC recién tocados/buscados en amarillo brillante y abrir popup
   useEffect(() => {
@@ -448,10 +470,29 @@ export function SigpacMap({
   }
 
   const mappedCount = parcels.filter((p) => Boolean(p.sigpac_geojson)).length;
-  const selectedParcel =
-    selectedParcelId !== null
-      ? parcels.find((p) => p.parcel_id === selectedParcelId) || null
-      : null;
+  const selectedParcels = parcels.filter((p) => activeSelectedIds.includes(p.parcel_id));
+  const selectedParcel = selectedParcels.length === 1 ? selectedParcels[0] : null;
+  const isGroupSelected = selectedParcels.length > 1;
+
+  // Agrupar botones rápidos por nombre identificativo (normalizado)
+  const mapParcelGroups = React.useMemo(() => {
+    const map = new Map<string, { name: string; items: ParcelOverview[] }>();
+    for (const p of parcels) {
+      const key = p.name.trim().toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.items.push(p);
+      } else {
+        map.set(key, { name: p.name.trim(), items: [p] });
+      }
+    }
+    return Array.from(map.values());
+  }, [parcels]);
+
+  const existingParcelNames = React.useMemo(
+    () => mapParcelGroups.map((g) => g.name),
+    [mapParcelGroups]
+  );
 
   return (
     <div className="bg-white border-2 border-[#DFD6CC] rounded-3xl overflow-hidden shadow-sm">
@@ -545,8 +586,8 @@ export function SigpacMap({
         </form>
         {placeError && <p className="text-xs font-bold text-[#B91C1C]">{placeError}</p>}
 
-        {/* Acceso rápido a tus parcelas dentro del visor */}
-        {parcels.length > 0 && (
+        {/* Acceso rápido a tus parcelas dentro del visor (agrupadas por nombre) */}
+        {mapParcelGroups.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
             <span className="text-[11px] font-black uppercase text-stone-600 mr-1">
               Tus parcelas:
@@ -555,20 +596,30 @@ export function SigpacMap({
               type="button"
               onClick={() => onSelectParcel?.(null)}
               className={`px-2.5 py-1 rounded-lg text-xs font-extrabold border cursor-pointer ${
-                selectedParcelId === null
+                activeSelectedIds.length === 0
                   ? "bg-[#4A1942] text-white border-[#4A1942]"
                   : "bg-white text-stone-700 border-[#DFD6CC] hover:bg-[#F3EFEA]"
               }`}
             >
               Ver todas
             </button>
-            {parcels.map((p) => {
-              const active = selectedParcelId === p.parcel_id;
+            {mapParcelGroups.map((grp) => {
+              const groupIds = grp.items.map((item) => item.parcel_id);
+              const active =
+                groupIds.length > 0 &&
+                groupIds.every((id) => activeSelectedIds.includes(id)) &&
+                activeSelectedIds.length === groupIds.length;
               return (
                 <button
-                  key={p.parcel_id}
+                  key={grp.name.toLowerCase()}
                   type="button"
-                  onClick={() => onSelectParcel?.(p)}
+                  onClick={() => {
+                    if (grp.items.length > 1 && onSelectParcelGroup) {
+                      onSelectParcelGroup(grp.items);
+                    } else {
+                      onSelectParcel?.(grp.items[0]);
+                    }
+                  }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-extrabold border cursor-pointer inline-flex items-center gap-1 ${
                     active
                       ? "bg-[#F2C94C] text-[#381132] border-[#D4A72C] shadow-sm"
@@ -576,7 +627,12 @@ export function SigpacMap({
                   }`}
                 >
                   <MapPin className="w-3 h-3" />
-                  {p.name}
+                  {grp.name}
+                  {grp.items.length > 1 && (
+                    <span className="px-1.5 py-0.2 rounded bg-[#4A1942]/15 text-[10px] font-black">
+                      {grp.items.length}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -584,44 +640,98 @@ export function SigpacMap({
         )}
       </div>
 
-      {/* Barra de parcela seleccionada en el visor */}
-      {selectedParcel && (
+      {/* Barra de parcela(s) seleccionada(s) en el visor */}
+      {selectedParcels.length > 0 && (
         <div className="bg-[#4A1942] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-0.5 rounded-md bg-[#F2C94C] text-[#381132] font-black text-[11px]">
-              SELECCIONADA
+              {isGroupSelected ? `AGRUPADA (${selectedParcels.length})` : "SELECCIONADA"}
             </span>
-            <span className="font-black">{selectedParcel.name}</span>
-            <span className="text-purple-100 font-semibold">
-              {selectedParcel.crop_type} · {formatNumber(selectedParcel.hectares, 2)} ha
-              {selectedParcel.sigpac_ref ? ` · SIGPAC ${selectedParcel.sigpac_ref}` : ""}
-            </span>
-            {!selectedParcel.sigpac_geojson && (
-              <span className="text-[#F2C94C] font-bold">
-                (Sin contorno SIGPAC aún: toca su ubicación en el mapa para importarla)
+            <span className="font-black">{selectedParcels[0].name}</span>
+            {isGroupSelected ? (
+              <span className="text-purple-100 font-semibold">
+                {formatNumber(
+                  selectedParcels.reduce((acc, item) => acc + item.hectares, 0),
+                  2
+                )}{" "}
+                ha totales ·{" "}
+                {Array.from(new Set(selectedParcels.map((item) => item.crop_type))).join(", ")}
               </span>
+            ) : (
+              selectedParcel && (
+                <>
+                  <span className="text-purple-100 font-semibold">
+                    {selectedParcel.crop_type} · {formatNumber(selectedParcel.hectares, 2)} ha
+                    {selectedParcel.sigpac_ref ? ` · SIGPAC ${selectedParcel.sigpac_ref}` : ""}
+                  </span>
+                  {!selectedParcel.sigpac_geojson && (
+                    <span className="text-[#F2C94C] font-bold">
+                      (Sin contorno SIGPAC aún: toca su ubicación en el mapa para importarla)
+                    </span>
+                  )}
+                </>
+              )
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {onOpenParcelAccounts && (
-              <button
-                type="button"
-                onClick={() => onOpenParcelAccounts(selectedParcel)}
-                className="px-3 py-1 rounded-lg bg-[#F2C94C] text-[#381132] font-black text-xs cursor-pointer"
-              >
-                Ver cuentas
-              </button>
-            )}
-            {onDeleteParcel && (
-              <button
-                type="button"
-                onClick={() => onDeleteParcel(selectedParcel)}
-                className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer"
-                title={`Eliminar parcela ${selectedParcel.name}`}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Eliminar
-              </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isGroupSelected ? (
+              <>
+                {onOpenGroupAccounts && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenGroupAccounts(selectedParcels[0].name, selectedParcels)}
+                    className="px-3 py-1 rounded-lg bg-[#F2C94C] text-[#381132] font-black text-xs cursor-pointer"
+                  >
+                    Ver cuentas
+                  </button>
+                )}
+                {onRenameGroup && (
+                  <button
+                    type="button"
+                    onClick={() => onRenameGroup(selectedParcels[0].name, selectedParcels)}
+                    className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Renombrar grupo
+                  </button>
+                )}
+              </>
+            ) : (
+              selectedParcel && (
+                <>
+                  {onOpenParcelAccounts && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenParcelAccounts(selectedParcel)}
+                      className="px-3 py-1 rounded-lg bg-[#F2C94C] text-[#381132] font-black text-xs cursor-pointer"
+                    >
+                      Ver cuentas
+                    </button>
+                  )}
+                  {onRenameParcel && (
+                    <button
+                      type="button"
+                      onClick={() => onRenameParcel(selectedParcel)}
+                      className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer"
+                      title={`Cambiar nombre de ${selectedParcel.name}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Renombrar
+                    </button>
+                  )}
+                  {onDeleteParcel && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteParcel(selectedParcel)}
+                      className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer"
+                      title={`Eliminar parcela ${selectedParcel.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Eliminar
+                    </button>
+                  )}
+                </>
+              )
             )}
             <button
               type="button"
@@ -743,7 +853,7 @@ export function SigpacMap({
                     onChange={(e) =>
                       setInlineNames((prev) => ({ ...prev, [r.sigpac_ref]: e.target.value }))
                     }
-                    placeholder="Ponle un nombre familiar (ej. Viña del Camino)"
+                    placeholder="Ponle un nombre identificativo (ej. Viña del Camino)"
                     className="flex-1 min-h-[44px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold text-sm"
                   />
                   <button
@@ -764,6 +874,26 @@ export function SigpacMap({
                     {isSaved ? "Guardada en tu finca" : "Añadir a mi explotación"}
                   </button>
                 </div>
+
+                {existingParcelNames.length > 0 && !isSaved && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-stone-600">
+                      O agrúpala con el mismo nombre de una parcela existente:
+                    </span>
+                    {existingParcelNames.map((existingName) => (
+                      <button
+                        key={existingName}
+                        type="button"
+                        onClick={() =>
+                          setInlineNames((prev) => ({ ...prev, [r.sigpac_ref]: existingName }))
+                        }
+                        className="px-2 py-0.5 rounded-lg bg-[#FAF8F5] hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-[11px] font-extrabold cursor-pointer transition-colors"
+                      >
+                        {existingName}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}

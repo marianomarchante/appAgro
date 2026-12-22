@@ -196,6 +196,11 @@ class ParcelUpdate(BaseModel):
     notes: str | None = None
 
 
+class ParcelGroupRenameRequest(BaseModel):
+    parcel_ids: list[int] = Field(..., min_length=1)
+    new_name: str = Field(..., min_length=1, max_length=120)
+
+
 class ParcelOut(ParcelBase):
     model_config = ConfigDict(from_attributes=True)
     id: int

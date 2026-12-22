@@ -1,16 +1,19 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock,
   Download,
+  Layers,
   Loader2,
   MapPinned,
+  Pencil,
   Plus,
   RotateCcw,
   Settings2,
@@ -32,16 +35,50 @@ import { SigpacMap } from "@/components/SigpacMap";
 import { SigpacImportPanel } from "@/components/SigpacImportPanel";
 import { ParcelWeatherCard } from "@/components/ParcelWeatherCard";
 
+interface ParcelGroup {
+  key: string;
+  name: string;
+  parcels: ParcelOverview[];
+  hectares: number;
+  dinero_limpio: number;
+  dinero_limpio_por_ha: number;
+  data_quality: "real" | "estimado";
+  crop_types: string[];
+  transaction_ids: number[];
+}
+
+type RenameTarget =
+  | { mode: "single"; parcel: ParcelOverview }
+  | { mode: "group"; groupName: string; parcels: ParcelOverview[] };
+
 export default function TuExplotacionPage() {
   const { user, activeCompany } = useAuth();
   const [overview, setOverview] = useState<FarmOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Previsión del tiempo agrícola y parcela seleccionada en el visor SIGPAC
+  // Previsión del tiempo agrícola y parcela(s) seleccionada(s) en el visor SIGPAC
   const [weatherParcelId, setWeatherParcelId] = useState<number | null>(null);
-  const [selectedParcelId, setSelectedParcelId] = useState<number | null>(null);
+  const [selectedParcelIds, setSelectedParcelIds] = useState<number[]>([]);
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
+
+  // Vista agrupada por nombre identificativo y grupos desplegados
+  const [groupByName, setGroupByName] = useState(true);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+
+  // Modal de renombrar / denominar parcela o grupo
+  const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
+  const [renameName, setRenameName] = useState("");
+  const [renameCrop, setRenameCrop] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+
+  // Modal para agrupar varias parcelas bajo el mismo nombre
+  const [showGroupModal, setShowGroupModal] = useState(false);
+  const [groupCandidateIds, setGroupCandidateIds] = useState<number[]>([]);
+  const [groupNewName, setGroupNewName] = useState("");
+  const [groupingSaving, setGroupingSaving] = useState(false);
+  const [groupingError, setGroupingError] = useState<string | null>(null);
 
   // Integración SIGPAC + Mapa satélite PNOA (selección por toque activa desde el primer momento)
   const [showSigpacPanel, setShowSigpacPanel] = useState(false);
@@ -99,21 +136,23 @@ export default function TuExplotacionPage() {
 
   useEffect(() => {
     if (!user) return;
-    setSelectedParcelId(null);
+    setSelectedParcelIds([]);
     setWeatherParcelId(null);
     refresh();
   }, [user, activeCompany?.id]);
 
   useEffect(() => {
-    if (!parcelToDelete) return;
+    if (!parcelToDelete && !renameTarget && !showGroupModal) return;
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !deletingParcel) {
-        setParcelToDelete(null);
+      if (e.key === "Escape") {
+        if (parcelToDelete && !deletingParcel) setParcelToDelete(null);
+        if (renameTarget && !renaming) setRenameTarget(null);
+        if (showGroupModal && !groupingSaving) setShowGroupModal(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [parcelToDelete, deletingParcel]);
+  }, [parcelToDelete, deletingParcel, renameTarget, renaming, showGroupModal, groupingSaving]);
 
   async function handleMapPointSelected(lat: number, lon: number) {
     setSigpacPointLoading(true);
@@ -133,13 +172,27 @@ export default function TuExplotacionPage() {
 
   function handleSelectParcelInMap(p: ParcelOverview | null, scrollToMap = false) {
     if (!p) {
-      setSelectedParcelId(null);
+      setSelectedParcelIds([]);
       return;
     }
     setSigpacRecintos([]);
     setSigpacPointError(null);
-    setSelectedParcelId(p.parcel_id);
+    setSelectedParcelIds([p.parcel_id]);
     setWeatherParcelId(p.parcel_id);
+    if (scrollToMap && mapSectionRef.current) {
+      mapSectionRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  function handleSelectGroupInMap(parcelsInGroup: ParcelOverview[], scrollToMap = false) {
+    if (parcelsInGroup.length === 0) {
+      setSelectedParcelIds([]);
+      return;
+    }
+    setSigpacRecintos([]);
+    setSigpacPointError(null);
+    setSelectedParcelIds(parcelsInGroup.map((item) => item.parcel_id));
+    setWeatherParcelId(parcelsInGroup[0].parcel_id);
     if (scrollToMap && mapSectionRef.current) {
       mapSectionRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -151,6 +204,111 @@ export default function TuExplotacionPage() {
       `${p.crop_type} · ${p.hectares} ha · ${p.sigpac_ref ? `SIGPAC ${p.sigpac_ref}` : ""}`,
       p.transaction_ids
     );
+  }
+
+  function handleOpenGroupAccounts(groupName: string, parcelsInGroup: ParcelOverview[]) {
+    const totalHa = parcelsInGroup.reduce((acc, item) => acc + item.hectares, 0);
+    const allIds = Array.from(
+      new Set(parcelsInGroup.flatMap((item) => item.transaction_ids))
+    );
+    openTraceability(
+      `${groupName} (${parcelsInGroup.length} parcelas agrupadas)`,
+      `${formatNumber(totalHa, 2)} ha totales`,
+      allIds
+    );
+  }
+
+  function openRenameSingle(parcel: ParcelOverview) {
+    setRenameError(null);
+    setParcelNotice(null);
+    setRenameName(parcel.name);
+    setRenameCrop(parcel.crop_type);
+    setRenameTarget({ mode: "single", parcel });
+  }
+
+  function openRenameGroup(groupName: string, parcelsInGroup: ParcelOverview[]) {
+    setRenameError(null);
+    setParcelNotice(null);
+    setRenameName(groupName);
+    setRenameCrop("");
+    setRenameTarget({ mode: "group", groupName, parcels: parcelsInGroup });
+  }
+
+  async function submitRename(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renameTarget) return;
+    const cleanName = renameName.trim();
+    if (!cleanName) {
+      setRenameError("Escribe un nombre identificativo para la parcela.");
+      return;
+    }
+    setRenaming(true);
+    setRenameError(null);
+    try {
+      if (renameTarget.mode === "single") {
+        await api.updateParcel(renameTarget.parcel.parcel_id, {
+          name: cleanName,
+          crop_type: renameCrop.trim() || renameTarget.parcel.crop_type,
+        });
+        setParcelNotice(`Parcela denominada como «${cleanName}».`);
+      } else {
+        const ids = renameTarget.parcels.map((p) => p.parcel_id);
+        await api.renameParcelGroup(ids, cleanName);
+        setParcelNotice(
+          `${ids.length} parcelas renombradas bajo el nombre común «${cleanName}».`
+        );
+      }
+      setRenameTarget(null);
+      await refresh();
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : "No se pudo guardar el nombre.");
+    } finally {
+      setRenaming(false);
+    }
+  }
+
+  function openGroupParcelsModal() {
+    setGroupingError(null);
+    setParcelNotice(null);
+    setGroupCandidateIds([]);
+    setGroupNewName("");
+    setShowGroupModal(true);
+  }
+
+  function toggleGroupCandidate(id: number) {
+    setGroupCandidateIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  async function submitGroupParcels(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanName = groupNewName.trim();
+    if (groupCandidateIds.length < 2) {
+      setGroupingError("Selecciona al menos 2 parcelas para agruparlas bajo el mismo nombre.");
+      return;
+    }
+    if (!cleanName) {
+      setGroupingError("Indica el nombre identificativo común para el grupo.");
+      return;
+    }
+    setGroupingSaving(true);
+    setGroupingError(null);
+    try {
+      await api.renameParcelGroup(groupCandidateIds, cleanName);
+      setShowGroupModal(false);
+      setGroupByName(true);
+      setParcelNotice(
+        `${groupCandidateIds.length} parcelas agrupadas con el nombre «${cleanName}».`
+      );
+      await refresh();
+    } catch (err) {
+      setGroupingError(
+        err instanceof Error ? err.message : "No se pudieron agrupar las parcelas."
+      );
+    } finally {
+      setGroupingSaving(false);
+    }
   }
 
   async function openTraceability(title: string, subtitle: string, ids: number[]) {
@@ -236,9 +394,7 @@ export default function TuExplotacionPage() {
     const target = parcelToDelete;
     try {
       await api.deleteParcel(target.parcel_id);
-      if (selectedParcelId === target.parcel_id) {
-        setSelectedParcelId(null);
-      }
+      setSelectedParcelIds((prev) => prev.filter((id) => id !== target.parcel_id));
       if (weatherParcelId === target.parcel_id) {
         setWeatherParcelId(null);
       }
@@ -301,6 +457,47 @@ export default function TuExplotacionPage() {
     await refresh();
   }
 
+  const byParcelList = useMemo(() => overview?.by_parcel ?? [], [overview]);
+
+  const parcelGroups = useMemo<ParcelGroup[]>(() => {
+    const map = new Map<string, ParcelOverview[]>();
+    for (const p of byParcelList) {
+      const key = p.name.trim().toLowerCase();
+      const list = map.get(key);
+      if (list) {
+        list.push(p);
+      } else {
+        map.set(key, [p]);
+      }
+    }
+    const groups: ParcelGroup[] = [];
+    for (const [key, list] of map.entries()) {
+      const totalHa = list.reduce((acc, item) => acc + item.hectares, 0);
+      const totalLimpio = list.reduce((acc, item) => acc + item.dinero_limpio, 0);
+      const allTxIds = Array.from(new Set(list.flatMap((item) => item.transaction_ids)));
+      const allReal = list.every((item) => item.data_quality === "real");
+      const crops = Array.from(new Set(list.map((item) => item.crop_type)));
+      groups.push({
+        key,
+        name: list[0].name.trim(),
+        parcels: list,
+        hectares: totalHa,
+        dinero_limpio: totalLimpio,
+        dinero_limpio_por_ha: totalHa > 0 ? totalLimpio / totalHa : 0,
+        data_quality: allReal ? "real" : "estimado",
+        crop_types: crops,
+        transaction_ids: allTxIds,
+      });
+    }
+    groups.sort((a, b) => b.dinero_limpio - a.dinero_limpio);
+    return groups;
+  }, [byParcelList]);
+
+  const existingParcelNames = useMemo(
+    () => parcelGroups.map((g) => g.name),
+    [parcelGroups]
+  );
+
   if (loading && !overview) {
     return (
       <div className="py-20 flex flex-col items-center justify-center gap-3 text-stone-800">
@@ -328,7 +525,13 @@ export default function TuExplotacionPage() {
     missing_gaps,
   } = overview;
 
-  const maxAbsParcel = Math.max(1, ...by_parcel.map((p) => Math.abs(p.dinero_limpio)));
+  const maxAbsParcel = Math.max(
+    1,
+    ...(groupByName
+      ? parcelGroups.map((g) => Math.abs(g.dinero_limpio))
+      : by_parcel.map((p) => Math.abs(p.dinero_limpio)))
+  );
+  const groupedCount = parcelGroups.filter((g) => g.parcels.length > 1).length;
   const maxHour = Math.max(
     profile.free_hours_per_month * 1.2,
     ...monthly_hours.map((m) => m.hours)
@@ -556,7 +759,8 @@ export default function TuExplotacionPage() {
       <div ref={mapSectionRef}>
         <SigpacMap
           parcels={by_parcel}
-          selectedParcelId={selectedParcelId}
+          selectedParcelId={selectedParcelIds[0] ?? null}
+          selectedParcelIds={selectedParcelIds}
           previewRecintos={sigpacRecintos}
           pickMode={sigpacPickMode}
           loadingPoint={sigpacPointLoading}
@@ -571,7 +775,11 @@ export default function TuExplotacionPage() {
             await refresh();
           }}
           onSelectParcel={(p) => handleSelectParcelInMap(p, false)}
+          onSelectParcelGroup={(grp) => handleSelectGroupInMap(grp, false)}
           onOpenParcelAccounts={handleOpenParcelAccounts}
+          onOpenGroupAccounts={handleOpenGroupAccounts}
+          onRenameParcel={openRenameSingle}
+          onRenameGroup={openRenameGroup}
           onDeleteParcel={requestDeleteParcel}
         />
       </div>
@@ -582,6 +790,7 @@ export default function TuExplotacionPage() {
           externalRecintos={sigpacRecintos}
           externalLoading={sigpacPointLoading}
           externalError={sigpacPointError}
+          existingParcelNames={existingParcelNames}
           onRecintosFound={setSigpacRecintos}
           onParcelImported={async () => {
             await refresh();
@@ -595,12 +804,60 @@ export default function TuExplotacionPage() {
         selectedParcelId={weatherParcelId}
         onSelectParcel={(id) => {
           setWeatherParcelId(id);
-          setSelectedParcelId(id);
+          setSelectedParcelIds(id !== null ? [id] : []);
         }}
       />
 
-      {/* LISTA VISUAL DE PARCELAS CON DATO REAL / ESTIMADO (estilo pantalla Besana) */}
+      {/* LISTA VISUAL DE PARCELAS CON DATO REAL / ESTIMADO Y AGRUPACIÓN POR NOMBRE */}
       <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl p-5 sm:p-6 space-y-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#EFEAE3]">
+          <div>
+            <h3 className="text-lg font-black text-stone-950">
+              Tus parcelas ({by_parcel.length}
+              {groupedCount > 0 ? ` recintos · ${parcelGroups.length} nombres` : ""})
+            </h3>
+            <p className="text-xs font-semibold text-stone-600">
+              Pon el mismo nombre identificativo a parcelas separadas (por ejemplo, partidas por un camino) para verlas agrupadas.
+            </p>
+          </div>
+          {by_parcel.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {by_parcel.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={openGroupParcelsModal}
+                  className="min-h-[38px] px-3 rounded-xl bg-[#FAF8F5] hover:bg-[#4A1942] hover:text-white border-2 border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  Agrupar parcelas
+                </button>
+              )}
+              {groupedCount > 0 && (
+                <div className="inline-flex rounded-xl border-2 border-[#DFD6CC] bg-[#FAF8F5] p-0.5 text-xs font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setGroupByName(true)}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                      groupByName ? "bg-[#4A1942] text-white" : "text-stone-700"
+                    }`}
+                  >
+                    Agrupadas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGroupByName(false)}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                      !groupByName ? "bg-[#4A1942] text-white" : "text-stone-700"
+                    }`}
+                  >
+                    Por recinto
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {parcelNotice && (
           <div className="bg-emerald-50 border-2 border-emerald-300 text-[#1E6B43] rounded-2xl px-4 py-3 text-sm font-extrabold flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2">
@@ -619,12 +876,292 @@ export default function TuExplotacionPage() {
         <div className="divide-y divide-[#EFEAE3]">
           {by_parcel.length === 0 ? (
             <p className="py-6 text-center text-stone-600 font-semibold">
-              Aún no has añadido parcelas. Pulsa «Nueva parcela» o carga el ejemplo abajo.
+              Aún no has añadido parcelas. Pulsa «Parcela manual» o «Importar de SIGPAC».
             </p>
+          ) : groupByName ? (
+            parcelGroups.map((grp) => {
+              const isMulti = grp.parcels.length > 1;
+              const isLoss = grp.dinero_limpio < 0;
+              const grpIds = grp.parcels.map((item) => item.parcel_id);
+              const isSelected =
+                grpIds.length > 0 && grpIds.some((id) => selectedParcelIds.includes(id));
+              const isExpanded = Boolean(expandedGroups[grp.key]);
+              const barWidth = Math.max(
+                5,
+                Math.round((Math.abs(grp.dinero_limpio) / maxAbsParcel) * 100)
+              );
+
+              if (!isMulti) {
+                const p = grp.parcels[0];
+                return (
+                  <div
+                    key={p.parcel_id}
+                    onClick={() => handleSelectParcelInMap(p, true)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSelectParcelInMap(p, true);
+                      }
+                    }}
+                    className={`w-full py-4 first:pt-2 last:pb-2 text-left transition-colors rounded-2xl px-3 -mx-1 cursor-pointer space-y-2 border-2 ${
+                      isSelected
+                        ? "bg-[#FEF9E7] border-[#E5C158] shadow-sm"
+                        : "border-transparent hover:bg-[#FAF8F5]"
+                    }`}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xl font-black text-stone-950">{p.name}</span>
+                        {isSelected && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#4A1942] text-[#F2C94C] text-[11px] font-black">
+                            En visor SIGPAC
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`text-xl font-black ${
+                          isLoss ? "text-[#B91C1C]" : "text-stone-950"
+                        }`}
+                      >
+                        {formatEuro(p.dinero_limpio)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span className="font-semibold text-stone-600">
+                        {p.crop_type} · {formatNumber(p.hectares, 2)} ha ·{" "}
+                        {formatEuro(p.dinero_limpio_por_ha)}/ha
+                        {p.sigpac_ref ? ` · SIGPAC ${p.sigpac_ref}` : ""}
+                        {p.sigpac_slope_pct !== null && p.sigpac_slope_pct !== undefined
+                          ? ` · Pend. ${p.sigpac_slope_pct}%`
+                          : ""}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                            p.data_quality === "real"
+                              ? "bg-emerald-100 text-[#1E6B43]"
+                              : "bg-[#FEF9E7] text-amber-900 border border-[#E5C158]"
+                          }`}
+                        >
+                          {p.data_quality === "real" ? "Dato real" : "Estimado"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenParcelAccounts(p);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold cursor-pointer transition-colors"
+                        >
+                          Ver cuentas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openRenameSingle(p);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#DFD6CC] text-stone-800 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          title={`Cambiar nombre de ${p.name}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Renombrar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            requestDeleteParcel(p);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#B91C1C] hover:text-white border border-red-300 text-[#B91C1C] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          title={`Eliminar parcela ${p.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Eliminar
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="w-full h-2.5 bg-[#F3EFEA] rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          isLoss ? "bg-[#B91C1C]" : "bg-[#1E6B43]"
+                        }`}
+                        style={{ width: `${barWidth}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              }
+
+              // Tarjeta de grupo de parcelas con el mismo nombre (ej. partidas por un camino)
+              return (
+                <div
+                  key={grp.key}
+                  onClick={() => handleSelectGroupInMap(grp.parcels, true)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleSelectGroupInMap(grp.parcels, true);
+                    }
+                  }}
+                  className={`w-full py-4 first:pt-2 last:pb-2 text-left transition-colors rounded-2xl px-3 -mx-1 cursor-pointer space-y-2.5 border-2 ${
+                    isSelected
+                      ? "bg-[#FEF9E7] border-[#E5C158] shadow-sm"
+                      : "border-transparent hover:bg-[#FAF8F5]"
+                  }`}
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xl font-black text-stone-950">{grp.name}</span>
+                      <span className="px-2 py-0.5 rounded-md bg-[#4A1942] text-white text-[11px] font-black inline-flex items-center gap-1">
+                        <Layers className="w-3 h-3 text-[#F2C94C]" />
+                        Agrupada · {grp.parcels.length} parcelas
+                      </span>
+                      {isSelected && (
+                        <span className="px-2 py-0.5 rounded-md bg-[#F2C94C] text-[#381132] text-[11px] font-black">
+                          En visor SIGPAC
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`text-xl font-black ${
+                        isLoss ? "text-[#B91C1C]" : "text-stone-950"
+                      }`}
+                    >
+                      {formatEuro(grp.dinero_limpio)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span className="font-semibold text-stone-600">
+                      {grp.crop_types.join(", ")} · {formatNumber(grp.hectares, 2)} ha totales ·{" "}
+                      {formatEuro(grp.dinero_limpio_por_ha)}/ha
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                          grp.data_quality === "real"
+                            ? "bg-emerald-100 text-[#1E6B43]"
+                            : "bg-[#FEF9E7] text-amber-900 border border-[#E5C158]"
+                        }`}
+                      >
+                        {grp.data_quality === "real" ? "Dato real" : "Estimado"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedGroups((prev) => ({
+                            ...prev,
+                            [grp.key]: !prev[grp.key],
+                          }));
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#F3EFEA] hover:bg-[#E7E0D8] border border-[#DFD6CC] text-stone-900 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {isExpanded ? (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        )}
+                        {isExpanded ? "Ocultar recintos" : `Ver ${grp.parcels.length} recintos`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenGroupAccounts(grp.name, grp.parcels);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold cursor-pointer transition-colors"
+                      >
+                        Ver cuentas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openRenameGroup(grp.name, grp.parcels);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#DFD6CC] text-stone-800 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Renombrar grupo
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="w-full h-2.5 bg-[#F3EFEA] rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        isLoss ? "bg-[#B91C1C]" : "bg-[#1E6B43]"
+                      }`}
+                      style={{ width: `${barWidth}%` }}
+                    />
+                  </div>
+
+                  {isExpanded && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-2 pt-2.5 border-t border-[#EFEAE3] space-y-2"
+                    >
+                      {grp.parcels.map((sub, idx) => (
+                        <div
+                          key={sub.parcel_id}
+                          className="bg-[#FAF8F5] border border-[#DFD6CC] rounded-xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="space-y-0.5">
+                            <p className="font-extrabold text-stone-900">
+                              Recinto {idx + 1}:{" "}
+                              {sub.sigpac_ref ? `SIGPAC ${sub.sigpac_ref}` : `Parcela #${sub.parcel_id}`}
+                            </p>
+                            <p className="font-semibold text-stone-600">
+                              {sub.crop_type} · {formatNumber(sub.hectares, 2)} ha · Limpio:{" "}
+                              <strong className={sub.dinero_limpio < 0 ? "text-[#B91C1C]" : "text-stone-900"}>
+                                {formatEuro(sub.dinero_limpio)}
+                              </strong>
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectParcelInMap(sub, true)}
+                              className="px-2 py-1 rounded-lg bg-white border border-[#DFD6CC] hover:border-[#4A1942] text-stone-800 font-extrabold cursor-pointer"
+                            >
+                              Ver en mapa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openRenameSingle(sub)}
+                              className="px-2 py-1 rounded-lg bg-white border border-[#DFD6CC] hover:bg-[#4A1942] hover:text-white text-stone-800 font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Renombrar / desagrupar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => requestDeleteParcel(sub)}
+                              className="px-2 py-1 rounded-lg bg-white border border-red-300 hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Eliminar
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })
           ) : (
             by_parcel.map((p) => {
               const isLoss = p.dinero_limpio < 0;
-              const isSelected = selectedParcelId === p.parcel_id;
+              const isSelected = selectedParcelIds.includes(p.parcel_id);
               const barWidth = Math.max(5, Math.round((Math.abs(p.dinero_limpio) / maxAbsParcel) * 100));
               return (
                 <div
@@ -664,13 +1201,13 @@ export default function TuExplotacionPage() {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <span className="font-semibold text-stone-600">
-                      {formatNumber(p.hectares, 2)} ha · {formatEuro(p.dinero_limpio_por_ha)} por hectárea
+                      {p.crop_type} · {formatNumber(p.hectares, 2)} ha · {formatEuro(p.dinero_limpio_por_ha)}/ha
                       {p.sigpac_ref ? ` · SIGPAC ${p.sigpac_ref}` : ""}
                       {p.sigpac_slope_pct !== null && p.sigpac_slope_pct !== undefined
                         ? ` · Pend. ${p.sigpac_slope_pct}%`
                         : ""}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
                           p.data_quality === "real"
@@ -689,6 +1226,17 @@ export default function TuExplotacionPage() {
                         className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold cursor-pointer transition-colors"
                       >
                         Ver cuentas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openRenameSingle(p);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#DFD6CC] text-stone-800 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Renombrar
                       </button>
                       <button
                         type="button"
@@ -941,6 +1489,257 @@ export default function TuExplotacionPage() {
                 type="button"
                 onClick={() => setActiveGap(null)}
                 className="min-h-[52px] px-4 rounded-xl border-2 border-[#DFD6CC] font-bold text-stone-800 cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal de denominación / renombrado de parcela o grupo */}
+      {renameTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4"
+          onClick={() => {
+            if (!renaming) setRenameTarget(null);
+          }}
+        >
+          <form
+            onSubmit={submitRename}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-2 border-[#4A1942] rounded-2xl p-5 max-w-md w-full space-y-4 shadow-2xl"
+          >
+            <div>
+              <h3 className="text-xl font-black text-stone-950 flex items-center gap-2">
+                <Pencil className="w-5 h-5 text-[#4A1942]" />
+                {renameTarget.mode === "single"
+                  ? "Poner nombre a la parcela"
+                  : `Renombrar grupo (${renameTarget.parcels.length} parcelas)`}
+              </h3>
+              <p className="text-sm font-semibold text-stone-600 mt-1">
+                {renameTarget.mode === "single"
+                  ? `${formatNumber(renameTarget.parcel.hectares, 2)} ha${
+                      renameTarget.parcel.sigpac_ref
+                        ? ` · SIGPAC ${renameTarget.parcel.sigpac_ref}`
+                        : ""
+                    }. Si usas el mismo nombre que otra parcela, se agruparán automáticamente.`
+                  : "Todas las parcelas de este grupo pasarán a tener el nuevo nombre identificativo común."}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-extrabold text-stone-800 mb-1">
+                Nombre identificativo *
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                maxLength={120}
+                placeholder="Ej: La Hoya, Viña del Camino..."
+                value={renameName}
+                onChange={(e) => setRenameName(e.target.value)}
+                className="w-full min-h-[48px] px-3.5 rounded-xl border-2 border-[#DFD6CC] focus:border-[#4A1942] focus:outline-none font-bold"
+              />
+            </div>
+
+            {renameTarget.mode === "single" && (
+              <>
+                <div>
+                  <label className="block text-sm font-extrabold text-stone-800 mb-1">
+                    Cultivo
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={renameCrop}
+                    onChange={(e) => setRenameCrop(e.target.value)}
+                    className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-[#DFD6CC] focus:border-[#4A1942] focus:outline-none font-bold"
+                  />
+                </div>
+
+                {existingParcelNames.filter(
+                  (n) => n.toLowerCase() !== renameTarget.parcel.name.trim().toLowerCase()
+                ).length > 0 && (
+                  <div className="bg-[#FAF8F5] border border-[#DFD6CC] rounded-xl p-3 space-y-2">
+                    <p className="text-xs font-extrabold text-stone-700">
+                      ¿Es parte de otra parcela (ej. partida por un camino)? Pulsa un nombre existente para agruparla:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {existingParcelNames
+                        .filter(
+                          (n) =>
+                            n.toLowerCase() !== renameTarget.parcel.name.trim().toLowerCase()
+                        )
+                        .map((existing) => (
+                          <button
+                            key={existing}
+                            type="button"
+                            onClick={() => setRenameName(existing)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                              renameName.trim().toLowerCase() === existing.toLowerCase()
+                                ? "bg-[#4A1942] text-white border-[#4A1942]"
+                                : "bg-white text-[#4A1942] border-[#4A1942]/40 hover:bg-[#F3EFEA]"
+                            }`}
+                          >
+                            {existing}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
+                {renameName.trim() &&
+                  existingParcelNames.some(
+                    (n) =>
+                      n.toLowerCase() === renameName.trim().toLowerCase() &&
+                      n.toLowerCase() !== renameTarget.parcel.name.trim().toLowerCase()
+                  ) && (
+                    <p className="text-xs font-extrabold text-[#1E6B43] bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2">
+                      Al guardar, esta parcela se agrupará automáticamente con «{renameName.trim()}».
+                    </p>
+                  )}
+              </>
+            )}
+
+            {renameError && (
+              <div className="bg-red-50 border-2 border-red-300 rounded-xl p-3 text-sm font-bold text-[#B91C1C]">
+                {renameError}
+              </div>
+            )}
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={renaming || !renameName.trim()}
+                className="flex-1 min-h-[50px] rounded-xl bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] border-2 border-[#D4A72C] font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {renaming ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />}
+                {renaming ? "Guardando..." : "Guardar nombre"}
+              </button>
+              <button
+                type="button"
+                disabled={renaming}
+                onClick={() => setRenameTarget(null)}
+                className="min-h-[50px] px-4 rounded-xl border-2 border-[#DFD6CC] font-extrabold text-stone-800 cursor-pointer disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal para agrupar varias parcelas bajo el mismo nombre identificativo */}
+      {showGroupModal && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4"
+          onClick={() => {
+            if (!groupingSaving) setShowGroupModal(false);
+          }}
+        >
+          <form
+            onSubmit={submitGroupParcels}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-2 border-[#4A1942] rounded-2xl p-5 max-w-lg w-full max-h-[90vh] flex flex-col gap-4 shadow-2xl"
+          >
+            <div>
+              <h3 className="text-xl font-black text-stone-950 flex items-center gap-2">
+                <Layers className="w-5 h-5 text-[#4A1942]" />
+                Agrupar parcelas con el mismo nombre
+              </h3>
+              <p className="text-sm font-semibold text-stone-600 mt-1">
+                Marca las parcelas que pertenecen a la misma finca (por ejemplo, separadas por un camino) y ponles un nombre identificativo común.
+              </p>
+            </div>
+
+            <div className="overflow-y-auto space-y-2 pr-1 max-h-64">
+              {by_parcel.map((p) => {
+                const checked = groupCandidateIds.includes(p.parcel_id);
+                return (
+                  <label
+                    key={p.parcel_id}
+                    className={`flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors ${
+                      checked
+                        ? "bg-[#FEF9E7] border-[#4A1942]"
+                        : "bg-[#FAF8F5] border-[#DFD6CC] hover:border-[#4A1942]/50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleGroupCandidate(p.parcel_id)}
+                      className="w-5 h-5 mt-0.5 accent-[#4A1942] shrink-0"
+                    />
+                    <div className="text-sm">
+                      <p className="font-black text-stone-950">{p.name}</p>
+                      <p className="text-xs font-semibold text-stone-600">
+                        {p.crop_type} · {formatNumber(p.hectares, 2)} ha
+                        {p.sigpac_ref ? ` · SIGPAC ${p.sigpac_ref}` : ""}
+                      </p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-sm font-extrabold text-stone-800">
+                Nombre identificativo común *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={120}
+                placeholder="Ej: La Hoya"
+                value={groupNewName}
+                onChange={(e) => setGroupNewName(e.target.value)}
+                className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-[#DFD6CC] focus:border-[#4A1942] focus:outline-none font-bold"
+              />
+              {existingParcelNames.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-stone-600">Usar nombre existente:</span>
+                  {existingParcelNames.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => setGroupNewName(name)}
+                      className="px-2 py-0.5 rounded-lg bg-[#FAF8F5] hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-[11px] font-extrabold cursor-pointer"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {groupingError && (
+              <div className="bg-red-50 border-2 border-red-300 rounded-xl p-3 text-sm font-bold text-[#B91C1C]">
+                {groupingError}
+              </div>
+            )}
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={groupingSaving || groupCandidateIds.length < 2 || !groupNewName.trim()}
+                className="flex-1 min-h-[50px] rounded-xl bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] border-2 border-[#D4A72C] font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {groupingSaving ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Layers className="w-5 h-5" />
+                )}
+                {groupingSaving
+                  ? "Agrupando..."
+                  : `Agrupar ${groupCandidateIds.length || ""} parcelas`}
+              </button>
+              <button
+                type="button"
+                disabled={groupingSaving}
+                onClick={() => setShowGroupModal(false)}
+                className="min-h-[50px] px-4 rounded-xl border-2 border-[#DFD6CC] font-extrabold text-stone-800 cursor-pointer disabled:opacity-60"
               >
                 Cancelar
               </button>

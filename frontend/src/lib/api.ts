@@ -232,6 +232,30 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  updateParcel: (
+    id: number,
+    payload: {
+      name?: string;
+      crop_type?: string;
+      hectares?: number;
+      irrigation_type?: string;
+      notes?: string | null;
+    }
+  ) =>
+    request<Parcel>(`/api/parcels/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  renameParcelGroup: (parcel_ids: number[], new_name: string) =>
+    request<{ updated: number; new_name: string; parcel_ids: number[] }>(
+      "/api/parcels/rename-group",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parcel_ids, new_name }),
+      }
+    ),
   deleteParcel: (id: number) => request<void>(`/api/parcels/${id}`, { method: "DELETE" }),
 
   // Movimientos y trazabilidad
