@@ -52,10 +52,35 @@ export default function PreciosPage() {
   const [explanation, setExplanation] = useState<MarketExplainResponse | null>(null);
 
   useEffect(() => {
-    api
-      .listMarketProducts()
-      .then(setProducts)
-      .catch(() => {});
+    Promise.all([
+      api.listMarketProducts().catch(() => []),
+      api.listParcels().catch(() => []),
+    ]).then(([prods, parcels]) => {
+      setProducts(prods);
+      if (parcels.length > 0 && prods.length > 0) {
+        const cropText = parcels
+          .map((p) => (p.crop_type || "").toLowerCase())
+          .join(" ");
+        const matchOrder: Array<[RegExp, string]> = [
+          [/pistach/, "pistacho"],
+          [/almendr/, "almendra"],
+          [/oliv|aceitun/, "aceite_oliva_aove"],
+          [/cebad/, "cebada"],
+          [/trigo/, "trigo_blando"],
+          [/ma[ií]z/, "maiz"],
+          [/avena/, "avena"],
+          [/girasol/, "girasol"],
+          [/viñ|vin|uva/, "uva_vinificacion"],
+        ];
+        const available = new Set(prods.map((p) => p.key));
+        for (const [rx, key] of matchOrder) {
+          if (rx.test(cropText) && available.has(key)) {
+            setSelectedKey(key);
+            break;
+          }
+        }
+      }
+    });
   }, []);
 
   async function loadPrices(key: string, numYears: number, forceRefresh = false) {

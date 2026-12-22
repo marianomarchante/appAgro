@@ -172,7 +172,7 @@ function SimuladoresContent() {
   // Inputs 4: Cambio de cultivo / Ampliación
   const [cropInputs, setCropInputs] = useState({
     modo: "cambio_cultivo" as "cambio_cultivo" | "ampliacion",
-    nombre_cultivo_actual: "Viñedo en vaso",
+    nombre_cultivo_actual: "Cultivo actual",
     hectareas_actuales: 12,
     ingreso_actual_por_ha: 2500,
     coste_actual_por_ha: 1400,
@@ -217,7 +217,7 @@ function SimuladoresContent() {
           const first = ov.by_parcel[0];
           setCropInputs((prev) => ({
             ...prev,
-            nombre_cultivo_actual: first.name,
+            nombre_cultivo_actual: first.crop_type || first.name,
             hectareas_actuales: first.hectares,
             ingreso_actual_por_ha: Math.round(first.ingreso_por_ha),
             coste_actual_por_ha: Math.round(first.coste_por_ha),
@@ -369,7 +369,7 @@ function SimuladoresContent() {
             type="text"
             value={freeQuestion}
             onChange={(e) => setFreeQuestion(e.target.value)}
-            placeholder="Ej: Quiero preparar La Vega para vendimiarla a máquina. ¿Me compensa?"
+            placeholder="Ej: Quiero mecanizar la recolección en mi cultivo. ¿Me compensa?"
             className="flex-1 min-h-[52px] px-4 rounded-2xl border-2 border-[#DFD6CC] text-base font-bold text-stone-950 focus:border-[#4A1942] focus:outline-none"
           />
           <button
@@ -775,7 +775,7 @@ function SimuladoresContent() {
                 onChange={(v) => setMechInputs({ ...mechInputs, interes_anual_pct: v })}
               />
               <SliderField
-                label="Lo que te cuesta hoy vendimiar/recolectar al año"
+                label="Lo que te cuesta hoy recolectar al año"
                 value={mechInputs.coste_actual_recoleccion_anual}
                 min={500}
                 max={25000}

@@ -839,7 +839,7 @@ export default function CuadernoDigitalPage() {
                   type="text"
                   value={cropName}
                   onChange={(e) => setCropName(e.target.value)}
-                  placeholder="Ej. Viñedo Airén, Pistacho..."
+                  placeholder="Ej. Pistacho, Olivar, Almendro, Cereal..."
                   className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold text-sm"
                 />
               </div>

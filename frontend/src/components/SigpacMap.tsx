@@ -660,8 +660,11 @@ export function SigpacMap({
             ) : (
               selectedParcel && (
                 <>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/60 text-emerald-100 font-extrabold text-[11px]">
+                    Cultivo: {selectedParcel.crop_type}
+                  </span>
                   <span className="text-purple-100 font-semibold">
-                    {selectedParcel.crop_type} · {formatNumber(selectedParcel.hectares, 2)} ha
+                    {formatNumber(selectedParcel.hectares, 2)} ha
                     {selectedParcel.sigpac_ref ? ` · SIGPAC ${selectedParcel.sigpac_ref}` : ""}
                   </span>
                   {!selectedParcel.sigpac_geojson && (
@@ -853,7 +856,7 @@ export function SigpacMap({
                     onChange={(e) =>
                       setInlineNames((prev) => ({ ...prev, [r.sigpac_ref]: e.target.value }))
                     }
-                    placeholder="Ponle un nombre identificativo (ej. Viña del Camino)"
+                    placeholder="Ponle un nombre identificativo (ej. Parcela del Camino)"
                     className="flex-1 min-h-[44px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold text-sm"
                   />
                   <button

@@ -608,7 +608,7 @@ export default function AdminPage() {
                       }
                       className="w-4 h-4 accent-[#4A1942]"
                     />
-                    Precargar parcelas de ejemplo (viñedo)
+                    Precargar parcelas de ejemplo (cultivo)
                   </label>
                 )}
               </div>

@@ -20,9 +20,9 @@ import { CATEGORY_LABELS, SOURCE_LABELS, formatDateShort, formatEuro } from "@/l
 import { QuickConfirmCard } from "@/components/QuickConfirmCard";
 
 const QUICK_EXAMPLES = [
-  "Hemos podado La Hoya, dos personas, seis horas cada una",
+  "Hemos hecho poda en mi cultivo, dos personas, seis horas cada una",
   "Factura de abono 620 euros",
-  "He entregado uva de Las Eras por unos 7.500 euros más o menos",
+  "He entregado cosecha de mi cultivo por unos 7.500 euros más o menos",
 ];
 
 export default function ContarPage() {

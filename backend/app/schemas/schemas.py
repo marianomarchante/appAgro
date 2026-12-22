@@ -407,7 +407,7 @@ class IrrigationSimRequest(BaseModel):
 class CropChangeSimRequest(BaseModel):
     modo: Literal["cambio_cultivo", "ampliacion"] = "cambio_cultivo"
     parcel_id: int | None = None
-    nombre_cultivo_actual: str = Field(default="Viñedo en vaso", min_length=1, max_length=120)
+    nombre_cultivo_actual: str = Field(default="Cultivo actual", min_length=1, max_length=120)
     hectareas_actuales: float = Field(..., gt=0, le=50_000)
     ingreso_actual_por_ha: float = Field(..., ge=0, le=100_000)
     coste_actual_por_ha: float = Field(..., ge=0, le=100_000)

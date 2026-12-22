@@ -609,7 +609,7 @@ def simulate_mechanize_harvest(
         },
         {
             "id": "mecanizar",
-            "title": "Vendimiar / recolectar a máquina",
+            "title": "Recolectar a máquina",
             "badge": "Inversión" if veredicto != "favorable" else "Recomendable",
             "money_label": f"Obra + máquina {horizonte} años",
             "money_value": _round2(coste_horizonte_maquina),
@@ -627,7 +627,7 @@ def simulate_mechanize_harvest(
     )
     unchecked_assumptions = [
         "Que la producción de kilos por hectárea siga igual tras la transformación",
-        "Que haya máquina vendimiadora/recolectora disponible en tu zona en las fechas clave",
+        "Que haya máquina recolectora disponible en tu zona en las fechas clave",
         "Si existen ayudas o subvenciones para reestructuración en esta campaña",
     ]
 
