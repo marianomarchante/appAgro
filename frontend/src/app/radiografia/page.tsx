@@ -589,12 +589,12 @@ export default function TuExplotacionPage() {
         <button
           type="button"
           onClick={() =>
-            openTraceability("Lo que te deja en total", "Todos los apuntes confirmados", summary.all_transaction_ids)
+            openTraceability("Beneficio total", "Todos los apuntes confirmados", summary.all_transaction_ids)
           }
           className="bg-[#4A1942] hover:bg-[#381132] text-white rounded-2xl p-5 text-left cursor-pointer shadow-sm"
         >
           <p className="text-xs font-extrabold uppercase tracking-wide text-[#F2C94C]">
-            Lo que te deja limpio
+            Beneficio
           </p>
           <p className="text-3xl font-black mt-1">{formatEuro(summary.dinero_limpio)}</p>
           <p className="text-xs font-bold text-purple-100 mt-1.5 flex items-center gap-1">
@@ -606,11 +606,11 @@ export default function TuExplotacionPage() {
         <button
           type="button"
           onClick={() =>
-            openTraceability("Lo que ha entrado", "Ventas de cosecha y ayudas confirmadas", summary.ingresos_transaction_ids)
+            openTraceability("Ingresos", "Ventas de cosecha y ayudas confirmadas", summary.ingresos_transaction_ids)
           }
           className="bg-white hover:bg-emerald-50 border-2 border-[#DFD6CC] rounded-2xl p-5 text-left cursor-pointer"
         >
-          <p className="text-xs font-extrabold uppercase tracking-wide text-[#1E6B43]">Lo que entra</p>
+          <p className="text-xs font-extrabold uppercase tracking-wide text-[#1E6B43]">Ingresos</p>
           <p className="text-3xl font-black text-stone-950 mt-1">{formatEuro(summary.total_ingresos)}</p>
           <p className="text-xs font-bold text-stone-600 mt-1.5 flex items-center gap-1">
             Ver {summary.ingresos_transaction_ids.length} cobros <ChevronRight className="w-4 h-4" />
@@ -620,11 +620,11 @@ export default function TuExplotacionPage() {
         <button
           type="button"
           onClick={() =>
-            openTraceability("Lo que ha salido", "Facturas, jornales y gastos confirmados", summary.gastos_transaction_ids)
+            openTraceability("Gastos", "Facturas, jornales y gastos confirmados", summary.gastos_transaction_ids)
           }
           className="bg-white hover:bg-red-50 border-2 border-[#DFD6CC] rounded-2xl p-5 text-left cursor-pointer"
         >
-          <p className="text-xs font-extrabold uppercase tracking-wide text-[#B91C1C]">Lo que sale</p>
+          <p className="text-xs font-extrabold uppercase tracking-wide text-[#B91C1C]">Gastos</p>
           <p className="text-3xl font-black text-stone-950 mt-1">{formatEuro(summary.total_gastos)}</p>
           <p className="text-xs font-bold text-stone-600 mt-1.5 flex items-center gap-1">
             Coste: {formatEuro(summary.coste_real_por_ha)}/ha <ChevronRight className="w-4 h-4" />
@@ -1120,7 +1120,7 @@ export default function TuExplotacionPage() {
                               {sub.sigpac_ref ? `SIGPAC ${sub.sigpac_ref}` : `Parcela #${sub.parcel_id}`}
                             </p>
                             <p className="font-semibold text-stone-600">
-                              {sub.crop_type} · {formatNumber(sub.hectares, 2)} ha · Limpio:{" "}
+                              {sub.crop_type} · {formatNumber(sub.hectares, 2)} ha · Beneficio:{" "}
                               <strong className={sub.dinero_limpio < 0 ? "text-[#B91C1C]" : "text-stone-900"}>
                                 {formatEuro(sub.dinero_limpio)}
                               </strong>

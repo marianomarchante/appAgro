@@ -298,7 +298,7 @@ export function SigpacMap({
             <strong style="font-size:15px;color:#1c1917">${p.name}</strong><br/>
             <span style="font-size:12px;color:#57534e">${p.crop_type} · ${formatNumber(p.hectares, 2)} ha</span><br/>
             <div style="margin-top:6px;font-size:14px;font-weight:800;color:${baseColor}">
-              Limpio: ${formatEuro(p.dinero_limpio)} (${formatEuro(p.dinero_limpio_por_ha)}/ha)
+              Beneficio: ${formatEuro(p.dinero_limpio)} (${formatEuro(p.dinero_limpio_por_ha)}/ha)
             </div>
             ${slopeTxt}
             ${refTxt}

@@ -1472,7 +1472,7 @@ export default function EstudiosCultivosPage() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="bg-[#4A1942] text-white rounded-2xl p-4">
                 <p className="text-[11px] font-extrabold uppercase text-[#F2C94C]">
-                  Limpio al año (plena cosecha)
+                  Beneficio al año (plena cosecha)
                 </p>
                 <p className="text-2xl font-black mt-1">
                   {formatEuro(activeCrop.net_annual_full_total)}
@@ -1630,7 +1630,7 @@ export default function EstudiosCultivosPage() {
                   </div>
                   <hr className="border-[#DFD6CC] my-1" />
                   <div className="flex justify-between text-sm font-black text-stone-950">
-                    <span>Dinero limpio por hectárea</span>
+                    <span>Beneficio por hectárea</span>
                     <span
                       className={
                         activeCrop.net_annual_full_ha < 0 ? "text-[#B91C1C]" : "text-[#1E6B43]"
@@ -1729,7 +1729,7 @@ export default function EstudiosCultivosPage() {
                     <th className="py-2 pr-3">#</th>
                     <th className="py-2 pr-3">Cultivo</th>
                     <th className="py-2 pr-3">Encaje</th>
-                    <th className="py-2 pr-3 text-right">Limpio/año</th>
+                    <th className="py-2 pr-3 text-right">Beneficio/año</th>
                     <th className="py-2 pr-3 text-right">Inversión</th>
                     <th className="py-2 pr-3 text-right">Acum. {horizonYears}a</th>
                     <th className="py-2">Estado</th>
