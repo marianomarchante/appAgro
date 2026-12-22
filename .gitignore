@@ -1,0 +1,38 @@
+# Entorno
+.env
+.env.local
+.env.deploy
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+.next/
+frontend/.next/
+frontend/out/
+frontend/.turbo/
+*.tsbuildinfo
+npm-debug.log*
+
+# Copias de seguridad, paquetes y volcados
+backups/
+*.tar.gz
+*.sql
+*.db
+*.sqlite*
+
+# Sistema / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

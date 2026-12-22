@@ -1,0 +1,137 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: agrocopiloto-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agrocopiloto}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cambia_esta_contrasena_segura_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-agrocopiloto}
+      TZ: Europe/Madrid
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - agro_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agrocopiloto} -d ${POSTGRES_DB:-agrocopiloto}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: agrocopiloto-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-agrocopiloto}:${POSTGRES_PASSWORD:-cambia_esta_contrasena_segura_2026}@db:5432/${POSTGRES_DB:-agrocopiloto}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_USE_VERTEXAI: ${GEMINI_USE_VERTEXAI:-}
+      GEMINI_MODEL_FAST: ${GEMINI_MODEL_FAST:-gemini-2.5-flash}
+      GEMINI_MODEL_PRO: ${GEMINI_MODEL_PRO:-gemini-2.5-pro}
+      AUTO_SEED_DEMO: ${AUTO_SEED_DEMO:-true}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      UPLOAD_DIR: /app/uploads
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
+      TZ: Europe/Madrid
+    volumes:
+      - uploads_data:/app/uploads
+    ports:
+      # Expuesto únicamente a localhost por defecto (seguro detrás de reverse proxy / Cloudflare)
+      - "${BACKEND_HOST_BIND:-127.0.0.1}:${BACKEND_PORT:-8010}:8000"
+    networks:
+      - agro_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
+    container_name: agrocopiloto-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      BACKEND_INTERNAL_URL: http://backend:8000
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      TZ: Europe/Madrid
+    ports:
+      # 0.0.0.0:3010 permite acceso desde la LAN (192.168.100.190:3010) y desde proxy inverso / Cloudflare
+      - "${FRONTEND_HOST_BIND:-0.0.0.0}:${FRONTEND_PORT:-3010}:3000"
+    networks:
+      - agro_internal
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Servicio opcional de Cloudflare Tunnel (sin abrir puertos en tu router/firewall)
+  # Levantar con: docker compose --profile cloudflare up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: agrocopiloto-cloudflared
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks:
+      - agro_internal
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  pg_data:
+    name: agrocopiloto_pg_data
+    driver: local
+  uploads_data:
+    name: agrocopiloto_uploads_data
+    driver: local
+
+networks:
+  agro_internal:
+    name: agrocopiloto_internal
+    driver: bridge

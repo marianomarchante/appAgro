@@ -1,0 +1,18 @@
+{
+  "name": "AgroCopiloto - Copiloto Económico Agrícola",
+  "short_name": "AgroCopiloto",
+  "description": "Antes de comprometer tu dinero y tu tiempo, sabes si te conviene, qué riesgo corres y qué alternativas tienes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#4A1942",
+  "lang": "es-ES",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
