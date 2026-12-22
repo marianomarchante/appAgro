@@ -12,6 +12,7 @@ import {
   MapPin,
   MousePointerClick,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import type { ParcelOverview, SigpacRecinto } from "@/types/agro";
@@ -31,6 +32,7 @@ interface SigpacMapProps {
   onParcelSaved: () => Promise<void>;
   onSelectParcel?: (parcel: ParcelOverview | null) => void;
   onOpenParcelAccounts?: (parcel: ParcelOverview) => void;
+  onDeleteParcel?: (parcel: ParcelOverview) => void;
 }
 
 export function SigpacMap({
@@ -46,6 +48,7 @@ export function SigpacMap({
   onParcelSaved,
   onSelectParcel,
   onOpenParcelAccounts,
+  onDeleteParcel,
 }: SigpacMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletNS.Map | null>(null);
@@ -607,6 +610,17 @@ export function SigpacMap({
                 className="px-3 py-1 rounded-lg bg-[#F2C94C] text-[#381132] font-black text-xs cursor-pointer"
               >
                 Ver cuentas
+              </button>
+            )}
+            {onDeleteParcel && (
+              <button
+                type="button"
+                onClick={() => onDeleteParcel(selectedParcel)}
+                className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer"
+                title={`Eliminar parcela ${selectedParcel.name}`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Eliminar
               </button>
             )}
             <button

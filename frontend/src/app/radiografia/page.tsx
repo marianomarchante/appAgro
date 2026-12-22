@@ -77,6 +77,12 @@ export default function TuExplotacionPage() {
   const [profileDraft, setProfileDraft] = useState<Partial<FarmProfile>>({});
   const [profileSaving, setProfileSaving] = useState(false);
 
+  // Eliminación de parcela con confirmación
+  const [parcelToDelete, setParcelToDelete] = useState<ParcelOverview | null>(null);
+  const [deletingParcel, setDeletingParcel] = useState(false);
+  const [deleteParcelError, setDeleteParcelError] = useState<string | null>(null);
+  const [parcelNotice, setParcelNotice] = useState<string | null>(null);
+
   async function refresh() {
     setLoading(true);
     setError(null);
@@ -97,6 +103,17 @@ export default function TuExplotacionPage() {
     setWeatherParcelId(null);
     refresh();
   }, [user, activeCompany?.id]);
+
+  useEffect(() => {
+    if (!parcelToDelete) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !deletingParcel) {
+        setParcelToDelete(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [parcelToDelete, deletingParcel]);
 
   async function handleMapPointSelected(lat: number, lon: number) {
     setSigpacPointLoading(true);
@@ -204,6 +221,37 @@ export default function TuExplotacionPage() {
     setNewParcel({ name: "", crop_type: "", hectares: "4", irrigation_type: "secano" });
     setShowParcelForm(false);
     await refresh();
+  }
+
+  function requestDeleteParcel(parcel: ParcelOverview) {
+    setDeleteParcelError(null);
+    setParcelNotice(null);
+    setParcelToDelete(parcel);
+  }
+
+  async function confirmDeleteParcel() {
+    if (!parcelToDelete) return;
+    setDeletingParcel(true);
+    setDeleteParcelError(null);
+    const target = parcelToDelete;
+    try {
+      await api.deleteParcel(target.parcel_id);
+      if (selectedParcelId === target.parcel_id) {
+        setSelectedParcelId(null);
+      }
+      if (weatherParcelId === target.parcel_id) {
+        setWeatherParcelId(null);
+      }
+      setParcelToDelete(null);
+      setParcelNotice(`Parcela «${target.name}» eliminada de tu explotación.`);
+      await refresh();
+    } catch (err) {
+      setDeleteParcelError(
+        err instanceof Error ? err.message : "No se pudo eliminar la parcela."
+      );
+    } finally {
+      setDeletingParcel(false);
+    }
   }
 
   async function handleSaveProfile(e: React.FormEvent) {
@@ -524,6 +572,7 @@ export default function TuExplotacionPage() {
           }}
           onSelectParcel={(p) => handleSelectParcelInMap(p, false)}
           onOpenParcelAccounts={handleOpenParcelAccounts}
+          onDeleteParcel={requestDeleteParcel}
         />
       </div>
 
@@ -552,6 +601,21 @@ export default function TuExplotacionPage() {
 
       {/* LISTA VISUAL DE PARCELAS CON DATO REAL / ESTIMADO (estilo pantalla Besana) */}
       <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl p-5 sm:p-6 space-y-5 shadow-sm">
+        {parcelNotice && (
+          <div className="bg-emerald-50 border-2 border-emerald-300 text-[#1E6B43] rounded-2xl px-4 py-3 text-sm font-extrabold flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2">
+              <Check className="w-4 h-4 shrink-0" />
+              {parcelNotice}
+            </span>
+            <button
+              type="button"
+              onClick={() => setParcelNotice(null)}
+              className="text-xs font-black underline cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
         <div className="divide-y divide-[#EFEAE3]">
           {by_parcel.length === 0 ? (
             <p className="py-6 text-center text-stone-600 font-semibold">
@@ -625,6 +689,18 @@ export default function TuExplotacionPage() {
                         className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold cursor-pointer transition-colors"
                       >
                         Ver cuentas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          requestDeleteParcel(p);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#B91C1C] hover:text-white border border-red-300 text-[#B91C1C] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        title={`Eliminar parcela ${p.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Eliminar
                       </button>
                     </div>
                   </div>
@@ -870,6 +946,90 @@ export default function TuExplotacionPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal de confirmación para eliminar una parcela */}
+      {parcelToDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4"
+          onClick={() => {
+            if (!deletingParcel) setParcelToDelete(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-parcel-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-2 border-[#B91C1C] rounded-2xl p-5 max-w-md w-full space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-xl bg-red-100 text-[#B91C1C] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 id="delete-parcel-title" className="text-xl font-black text-stone-950">
+                  ¿Eliminar esta parcela?
+                </h3>
+                <p className="text-sm font-semibold text-stone-700">
+                  Vas a eliminar{" "}
+                  <strong className="text-stone-950">{parcelToDelete.name}</strong> (
+                  {parcelToDelete.crop_type} · {formatNumber(parcelToDelete.hectares, 2)} ha
+                  {parcelToDelete.sigpac_ref ? ` · SIGPAC ${parcelToDelete.sigpac_ref}` : ""}) de tu
+                  explotación.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-xl p-3.5 text-sm font-semibold text-stone-800 space-y-1">
+              {parcelToDelete.transaction_ids.length > 0 ? (
+                <p>
+                  Esta parcela tiene{" "}
+                  <strong className="text-stone-950">
+                    {parcelToDelete.transaction_ids.length} apunte(s) económico(s)
+                  </strong>{" "}
+                  vinculado(s). <strong>No se borrarán tus facturas ni cobros</strong>: pasarán a
+                  quedar como apuntes generales de la explotación.
+                </p>
+              ) : (
+                <p>
+                  Se eliminará la parcela y su contorno del visor SIGPAC. Esta acción no se puede
+                  deshacer.
+                </p>
+              )}
+            </div>
+
+            {deleteParcelError && (
+              <div className="bg-red-50 border-2 border-red-300 rounded-xl p-3 text-sm font-bold text-[#B91C1C]">
+                {deleteParcelError}
+              </div>
+            )}
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={deletingParcel}
+                onClick={confirmDeleteParcel}
+                className="flex-1 min-h-[50px] rounded-xl bg-[#B91C1C] hover:bg-red-800 text-white font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {deletingParcel ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-5 h-5" />
+                )}
+                {deletingParcel ? "Eliminando..." : "Sí, eliminar parcela"}
+              </button>
+              <button
+                type="button"
+                disabled={deletingParcel}
+                onClick={() => setParcelToDelete(null)}
+                className="min-h-[50px] px-4 rounded-xl border-2 border-[#DFD6CC] hover:bg-stone-100 font-extrabold text-stone-800 cursor-pointer disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

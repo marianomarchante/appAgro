@@ -865,6 +865,15 @@ def delete_parcel(
     )
     if not parcel:
         raise HTTPException(status_code=404, detail="Parcela no encontrada.")
+    # Desvincular movimientos económicos y apuntes del cuaderno de campo sin perder el histórico
+    db.query(Transaction).filter(
+        Transaction.company_id == company.id,
+        Transaction.parcel_id == parcel.id,
+    ).update({Transaction.parcel_id: None}, synchronize_session=False)
+    db.query(CueEntry).filter(
+        CueEntry.company_id == company.id,
+        CueEntry.parcel_id == parcel.id,
+    ).update({CueEntry.parcel_id: None}, synchronize_session=False)
     db.delete(parcel)
     db.commit()
 
