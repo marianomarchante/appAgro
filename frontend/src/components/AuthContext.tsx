@@ -1,8 +1,8 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { api, setStoredAdminCompanyId } from "@/lib/api";
+import { ApiError, api, setStoredAdminCompanyId } from "@/lib/api";
 import type { AuthUser, Company } from "@/types/agro";
 
 interface AuthContextValue {
@@ -32,29 +32,58 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [activeCompany, setActiveCompany] = useState<Company | null>(null);
   const [availableCompanies, setAvailableCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
+  const hasUserRef = useRef(false);
 
   const refreshAuth = useCallback(async () => {
-    setLoading(true);
+    if (!hasUserRef.current) {
+      setLoading(true);
+    }
     try {
       const me = await api.authMe();
+      hasUserRef.current = true;
       setUser(me.user);
       setActiveCompany(me.active_company);
       setAvailableCompanies(me.available_companies || []);
-    } catch {
+    } catch (err) {
+      const isAuthFailure =
+        err instanceof ApiError && (err.status === 401 || err.status === 403);
+      if (isAuthFailure || !hasUserRef.current) {
+        hasUserRef.current = false;
+        setUser(null);
+        setActiveCompany(null);
+        setAvailableCompanies([]);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Validar sesión una sola vez al arrancar (no en cada cambio de pestaña)
+  useEffect(() => {
+    void refreshAuth();
+  }, [refreshAuth]);
+
+  // Redirigir a /login únicamente cuando la verificación haya terminado sin usuario
+  useEffect(() => {
+    if (!loading && !user && pathname !== "/login") {
+      router.replace("/login");
+    }
+  }, [loading, user, pathname, router]);
+
+  // Escuchar cierres reales de sesión (HTTP 401) desde cualquier llamada API
+  useEffect(() => {
+    function handleUnauthorized() {
+      hasUserRef.current = false;
       setUser(null);
       setActiveCompany(null);
       setAvailableCompanies([]);
       if (pathname !== "/login") {
         router.replace("/login");
       }
-    } finally {
-      setLoading(false);
     }
+    window.addEventListener("agro:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("agro:unauthorized", handleUnauthorized);
   }, [pathname, router]);
-
-  useEffect(() => {
-    refreshAuth();
-  }, [refreshAuth]);
 
   function switchCompany(companyId: number) {
     setStoredAdminCompanyId(companyId);
@@ -67,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignorar
     }
+    hasUserRef.current = false;
     setStoredAdminCompanyId(null);
     setUser(null);
     setActiveCompany(null);

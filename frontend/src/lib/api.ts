@@ -34,6 +34,15 @@ import type {
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
 const ACTIVE_COMPANY_STORAGE_KEY = "agro_admin_company_id";
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export function getStoredAdminCompanyId(): string | null {
   if (typeof window === "undefined") return null;
   return window.localStorage.getItem(ACTIVE_COMPANY_STORAGE_KEY);
@@ -74,7 +83,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignorar cuerpo no JSON
     }
-    throw new Error(message);
+    if (
+      res.status === 401 &&
+      typeof window !== "undefined" &&
+      !path.startsWith("/api/auth/login") &&
+      !path.startsWith("/api/auth/setup") &&
+      !path.startsWith("/api/auth/status")
+    ) {
+      window.dispatchEvent(new CustomEvent("agro:unauthorized"));
+    }
+    throw new ApiError(message, res.status);
   }
 
   if (res.status === 204) {
