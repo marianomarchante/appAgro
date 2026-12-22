@@ -20,9 +20,9 @@ class Settings(BaseSettings):
     )
 
     gemini_api_key: str = ""
-    gemini_use_vertexai: str = ""
-    gemini_model_fast: str = "gemini-2.5-flash"
-    gemini_model_pro: str = "gemini-2.5-pro"
+    gemini_use_vertexai: str = "false"
+    gemini_model_fast: str = "gemini-3.5-flash-lite"
+    gemini_model_pro: str = "gemini-3.5-flash"
 
     auto_seed_demo: bool = True
     max_upload_mb: int = 25
@@ -44,12 +44,7 @@ class Settings(BaseSettings):
     @property
     def use_vertexai(self) -> bool:
         val = self.gemini_use_vertexai.strip().lower()
-        if val in ("true", "1", "yes"):
-            return True
-        if val in ("false", "0", "no"):
-            return False
-        # Las claves de Vertex AI Express Mode comienzan por "AQ."
-        return self.gemini_api_key.strip().startswith("AQ.")
+        return val in ("true", "1", "yes")
 
     @property
     def upload_path(self) -> Path:

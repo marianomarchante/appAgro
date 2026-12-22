@@ -25,10 +25,6 @@ if [ -f "$ENV_FILE" ]; then
 fi
 
 PG_PASS="$(openssl rand -hex 20)"
-USE_VERTEX=""
-case "$PASSED_GEMINI_KEY" in
-  AQ.*) USE_VERTEX="true" ;;
-esac
 
 cat <<EOF > "$ENV_FILE"
 # ==============================================================================
@@ -36,9 +32,9 @@ cat <<EOF > "$ENV_FILE"
 # ==============================================================================
 
 GEMINI_API_KEY=${PASSED_GEMINI_KEY}
-GEMINI_USE_VERTEXAI=${USE_VERTEX}
-GEMINI_MODEL_FAST=gemini-2.5-flash
-GEMINI_MODEL_PRO=gemini-2.5-pro
+GEMINI_USE_VERTEXAI=false
+GEMINI_MODEL_FAST=gemini-3.5-flash-lite
+GEMINI_MODEL_PRO=gemini-3.5-flash
 
 POSTGRES_USER=agrocopiloto
 POSTGRES_PASSWORD=${PG_PASS}

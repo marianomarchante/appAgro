@@ -88,6 +88,38 @@ def _build_parcel_context(parcels: list[dict[str, Any]]) -> str:
     return "Parcelas actuales del agricultor:\n" + "\n".join(lines)
 
 
+def _dedupe_models(candidates: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for m in candidates:
+        name = (m or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def _fast_models() -> list[str]:
+    settings = get_settings()
+    return _dedupe_models([
+        settings.gemini_model_fast,
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-3.5-flash",
+    ])
+
+
+def _pro_models() -> list[str]:
+    settings = get_settings()
+    return _dedupe_models([
+        settings.gemini_model_pro,
+        "gemini-3.5-flash",
+        settings.gemini_model_fast,
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
+    ])
+
+
 def _get_gemini_client(force_vertexai: bool | None = None) -> genai.Client:
     settings = get_settings()
     api_key = settings.gemini_api_key.strip()
@@ -256,7 +288,7 @@ def extract_from_text(text: str, parcels: list[dict[str, Any]]) -> tuple[Extract
     )
     try:
         batch, used_model = _generate_structured_resilient(
-            models=[settings.gemini_model_fast, "gemini-2.0-flash"],
+            models=_fast_models(),
             contents=prompt,
             config=cfg,
             schema_cls=ExtractedBatchAI,
@@ -305,7 +337,7 @@ def extract_from_media(
         temperature=0.1,
     )
     batch, used_model = _generate_structured_resilient(
-        models=[settings.gemini_model_fast, "gemini-2.0-flash"],
+        models=_fast_models(),
         contents=[prompt, types.Part.from_bytes(data=file_bytes, mime_type=mime_type)],
         config=cfg,
         schema_cls=ExtractedBatchAI,
@@ -370,7 +402,7 @@ def extract_from_spreadsheet(
         temperature=0.1,
     )
     batch, used_model = _generate_structured_resilient(
-        models=[settings.gemini_model_fast, "gemini-2.0-flash"],
+        models=_fast_models(),
         contents=prompt,
         config=cfg,
         schema_cls=ExtractedBatchAI,
@@ -400,7 +432,7 @@ def parse_decision_question(
                 temperature=0.1,
             )
             parsed, _used = _generate_structured_resilient(
-                models=[settings.gemini_model_fast, "gemini-2.0-flash"],
+                models=_fast_models(),
                 contents=prompt,
                 config=cfg,
                 schema_cls=DecisionParseAI,
@@ -504,7 +536,7 @@ def explain_simulation(
     )
     try:
         verdict, used_model = _generate_structured_resilient(
-            models=[settings.gemini_model_pro, settings.gemini_model_fast, "gemini-2.0-flash"],
+            models=_pro_models(),
             contents=prompt,
             config=cfg,
             schema_cls=SimulationVerdictAI,
@@ -575,7 +607,7 @@ def explain_market_prices(
     )
     try:
         parsed, used_model = _generate_structured_resilient(
-            models=[settings.gemini_model_pro, settings.gemini_model_fast, "gemini-2.0-flash"],
+            models=_pro_models(),
             contents=f"Resume esta evolución histórica para el agricultor:\n```json\n{json.dumps(payload, ensure_ascii=False)}\n```",
             config=cfg,
             schema_cls=MarketSummaryAI,
@@ -726,7 +758,7 @@ def explain_crop_study(
     )
     try:
         verdict, used_model = _generate_structured_resilient(
-            models=[settings.gemini_model_pro, settings.gemini_model_fast, "gemini-2.0-flash"],
+            models=_pro_models(),
             contents=(
                 "Explica con claridad al agricultor este estudio de rentabilidad de cultivo en su parcela:\n"
                 f"```json\n{json.dumps(compact_payload, ensure_ascii=False)}\n```"
@@ -847,7 +879,7 @@ def extract_cue_entry_from_text(
     )
     try:
         parsed, used_model = _generate_structured_resilient(
-            models=[settings.gemini_model_fast, "gemini-2.0-flash"],
+            models=_fast_models(),
             contents=prompt,
             config=cfg,
             schema_cls=CueEntryExtractedAI,
@@ -885,7 +917,7 @@ def extract_cue_entry_from_media(
     )
     try:
         parsed, used_model = _generate_structured_resilient(
-            models=[settings.gemini_model_fast, "gemini-2.0-flash"],
+            models=_fast_models(),
             contents=[part, prompt],
             config=cfg,
             schema_cls=CueEntryExtractedAI,

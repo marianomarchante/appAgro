@@ -38,9 +38,9 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-agrocopiloto}:${POSTGRES_PASSWORD:-cambia_esta_contrasena_segura_2026}@db:5432/${POSTGRES_DB:-agrocopiloto}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_USE_VERTEXAI: ${GEMINI_USE_VERTEXAI:-}
-      GEMINI_MODEL_FAST: ${GEMINI_MODEL_FAST:-gemini-2.5-flash}
-      GEMINI_MODEL_PRO: ${GEMINI_MODEL_PRO:-gemini-2.5-pro}
+      GEMINI_USE_VERTEXAI: ${GEMINI_USE_VERTEXAI:-false}
+      GEMINI_MODEL_FAST: ${GEMINI_MODEL_FAST:-gemini-3.5-flash-lite}
+      GEMINI_MODEL_PRO: ${GEMINI_MODEL_PRO:-gemini-3.5-flash}
       AUTO_SEED_DEMO: ${AUTO_SEED_DEMO:-true}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
       UPLOAD_DIR: /app/uploads
