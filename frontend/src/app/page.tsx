@@ -9,6 +9,7 @@ import {
   Inbox,
   Loader2,
   Mic,
+  RefreshCw,
   Send,
   Sparkles,
 } from "lucide-react";
@@ -23,6 +24,39 @@ export default function InicioPage() {
   const [overview, setOverview] = useState<FarmOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState("");
+  const [updatingApp, setUpdatingApp] = useState(false);
+
+  // Limpiar parámetro temporal de recarga forzada en la URL tras actualizar
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("_refresh")) {
+      params.delete("_refresh");
+      const cleanSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", cleanUrl);
+    }
+  }, []);
+
+  async function handleHardRefreshApp() {
+    if (updatingApp || typeof window === "undefined") return;
+    setUpdatingApp(true);
+    try {
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+      }
+      if ("caches" in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => false)));
+      }
+    } catch {
+      // Continuar con recarga forzada aunque algún navegador restrinja caches
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set("_refresh", String(Date.now()));
+    window.location.replace(url.toString());
+  }
 
   useEffect(() => {
     if (!user) return;
@@ -57,22 +91,35 @@ export default function InicioPage() {
     <div className="max-w-3xl mx-auto space-y-6">
       {/* Tarjeta principal estilo Besana: saludo + paisaje viñedo + cifra limpia */}
       <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl overflow-hidden shadow-sm">
-        <div className="px-5 pt-5 pb-3 flex items-center justify-between">
+        <div className="px-5 pt-5 pb-3 flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="text-sm font-extrabold text-[#4A1942]">AgroCopiloto</p>
             <h2 className="text-3xl sm:text-4xl font-black text-stone-950 tracking-tight">
               Buenos días, {farmerName}
             </h2>
           </div>
-          {pendingCount > 0 && (
-            <Link
-              href="/buzon"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FEF9E7] border-2 border-[#E5C158] text-[#4A1942] font-extrabold text-sm hover:bg-[#F2C94C]/30"
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {pendingCount > 0 && (
+              <Link
+                href="/buzon"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FEF9E7] border-2 border-[#E5C158] text-[#4A1942] font-extrabold text-sm hover:bg-[#F2C94C]/30"
+              >
+                <Inbox className="w-4 h-4" />
+                {pendingCount} sin confirmar
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={handleHardRefreshApp}
+              disabled={updatingApp}
+              aria-label="Actualizar aplicación a la última versión"
+              title="Recargar la última versión de AgroCopiloto"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FAF8F5] hover:bg-[#4A1942] hover:text-white border-2 border-[#4A1942]/40 text-[#4A1942] font-extrabold text-xs sm:text-sm cursor-pointer transition-colors disabled:opacity-60 shrink-0"
             >
-              <Inbox className="w-4 h-4" />
-              {pendingCount} sin confirmar
-            </Link>
-          )}
+              <RefreshCw className={`w-4 h-4 ${updatingApp ? "animate-spin" : ""}`} />
+              <span>{updatingApp ? "Actualizando..." : "Actualizar app"}</span>
+            </button>
+          </div>
         </div>
 
         {/* Ilustración limpia de viñedo / tierra / sol */}
