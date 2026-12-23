@@ -25,7 +25,6 @@ import { useAuth } from "@/components/AuthContext";
 import type {
   FarmOverviewResponse,
   FarmProfile,
-  MissingGap,
   ParcelOverview,
   SigpacRecinto,
   Transaction,
@@ -94,12 +93,6 @@ export default function TuExplotacionPage() {
   const [drawerSubtitle, setDrawerSubtitle] = useState("");
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerTxs, setDrawerTxs] = useState<Transaction[]>([]);
-
-  // Modal rápido para "Me falta un dato"
-  const [activeGap, setActiveGap] = useState<MissingGap | null>(null);
-  const [gapAmount, setGapAmount] = useState("");
-  const [gapConcept, setGapConcept] = useState("");
-  const [gapSaving, setGapSaving] = useState(false);
 
   // Nueva parcela
   const [showParcelForm, setShowParcelForm] = useState(false);
@@ -333,38 +326,6 @@ export default function TuExplotacionPage() {
     await refresh();
   }
 
-  function startFillGap(gap: MissingGap) {
-    setActiveGap(gap);
-    setGapConcept(gap.suggested_concept);
-    setGapAmount("");
-  }
-
-  async function submitFillGap(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeGap) return;
-    const amount = Number(gapAmount.replace(",", "."));
-    if (!Number.isFinite(amount) || amount <= 0) return;
-
-    setGapSaving(true);
-    try {
-      await api.createTransaction({
-        tx_date: new Date().toISOString().slice(0, 10),
-        concept: gapConcept.trim() || activeGap.suggested_concept,
-        tx_type: activeGap.tx_type || "gasto",
-        category: activeGap.category,
-        amount,
-        parcel_id: activeGap.parcel_id,
-        status: "confirmado",
-        source: "manual",
-        is_estimated: false,
-      });
-      setActiveGap(null);
-      await refresh();
-    } finally {
-      setGapSaving(false);
-    }
-  }
-
   async function handleCreateParcel(e: React.FormEvent) {
     e.preventDefault();
     const ha = Number(newParcel.hectares.replace(",", "."));
@@ -523,7 +484,6 @@ export default function TuExplotacionPage() {
     by_category,
     monthly_hours,
     negative_parcel_alerts,
-    missing_gaps,
   } = overview;
 
   const maxAbsParcel = Math.max(
@@ -1290,35 +1250,6 @@ export default function TuExplotacionPage() {
             <p className="text-base font-semibold text-stone-800">{alert.explanation}</p>
           </div>
         ))}
-
-        {/* Aviso "Me falta un dato" en amarillo cálido */}
-        {missing_gaps.length > 0 && (
-          <div className="space-y-3 pt-1">
-            {missing_gaps.slice(0, 3).map((gap) => (
-              <div
-                key={gap.id}
-                className="bg-[#FEF9E7] border-2 border-[#E5C158] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="space-y-0.5">
-                  <p className="text-base font-black text-stone-950 flex items-center gap-2">
-                    <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0" />
-                    {gap.title}
-                  </p>
-                  <p className="text-sm sm:text-base font-semibold text-stone-800">
-                    {gap.question}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => startFillGap(gap)}
-                  className="min-h-[46px] px-4 rounded-xl bg-[#4A1942] hover:bg-[#381132] text-white font-extrabold text-sm shrink-0 cursor-pointer"
-                >
-                  Añadir dato
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
       </section>
 
       {/* TU TRABAJO MES A MES (HORAS VS TUS HORAS LIBRES) */}
@@ -1453,62 +1384,6 @@ export default function TuExplotacionPage() {
           </button>
         </div>
       </section>
-
-      {/* Modal para completar un hueco */}
-      {activeGap && (
-        <div className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4">
-          <form
-            onSubmit={submitFillGap}
-            className="bg-white border-2 border-[#4A1942] rounded-2xl p-5 max-w-md w-full space-y-4 shadow-2xl"
-          >
-            <h3 className="text-xl font-black text-stone-950">{activeGap.title}</h3>
-            <p className="text-sm text-stone-700 font-semibold">{activeGap.question}</p>
-            <div>
-              <label className="block text-sm font-extrabold text-stone-800 mb-1">Concepto</label>
-              <input
-                type="text"
-                required
-                value={gapConcept}
-                onChange={(e) => setGapConcept(e.target.value)}
-                className="w-full min-h-[48px] px-3.5 rounded-xl border-2 border-[#DFD6CC] font-bold"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-extrabold text-stone-800 mb-1">
-                Importe en euros (€)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="1"
-                required
-                autoFocus
-                placeholder="Ej: 7500"
-                value={gapAmount}
-                onChange={(e) => setGapAmount(e.target.value)}
-                className="w-full min-h-[52px] px-3.5 rounded-xl border-2 border-[#DFD6CC] text-xl font-black"
-              />
-            </div>
-            <div className="flex gap-2.5 pt-2">
-              <button
-                type="submit"
-                disabled={gapSaving}
-                className="flex-1 min-h-[52px] rounded-xl bg-[#F2C94C] text-[#381132] border-2 border-[#D4A72C] font-black flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {gapSaving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />}
-                Guardar dato real
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveGap(null)}
-                className="min-h-[52px] px-4 rounded-xl border-2 border-[#DFD6CC] font-bold text-stone-800 cursor-pointer"
-              >
-                Cancelar
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* Modal de denominación / renombrado de parcela o grupo */}
       {renameTarget && (
