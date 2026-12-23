@@ -18,6 +18,10 @@ import { api } from "@/lib/api";
 import type { CategoryKey, Parcel, Transaction } from "@/types/agro";
 import { CATEGORY_LABELS, SOURCE_LABELS, formatDateShort, formatEuro } from "@/lib/format";
 import { QuickConfirmCard } from "@/components/QuickConfirmCard";
+import {
+  ConfirmationModal,
+  type ConfirmationModalData,
+} from "@/components/ConfirmationModal";
 
 const QUICK_EXAMPLES = [
   "Hemos hecho poda en mi cultivo, dos personas, seis horas cada una",
@@ -36,6 +40,7 @@ export default function ContarPage() {
     type: "success" | "warning" | "error";
     text: string;
   } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmationModalData | null>(null);
 
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -124,6 +129,12 @@ export default function ContarPage() {
           const ext = mimeType.includes("mp4") ? "m4a" : "webm";
           const res = await api.ingestAudio(blob, `nota_voz.${ext}`);
           setFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
+          setConfirmModal({
+            id: Date.now(),
+            kind: "voice",
+            title: "Nota de voz recibida y procesada",
+            message: res.summary,
+          });
           await loadInboxData();
         } catch (err) {
           setFeedback({
@@ -164,6 +175,12 @@ export default function ContarPage() {
     try {
       const res = await api.ingestDocument(file);
       setFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
+      setConfirmModal({
+        id: Date.now(),
+        kind: "photo",
+        title: "Fotografía recibida y procesada",
+        message: res.summary,
+      });
       await loadInboxData();
     } catch (err) {
       setFeedback({
@@ -208,6 +225,12 @@ export default function ContarPage() {
     try {
       const res = await api.ingestAudio(file, file.name);
       setFeedback({ type: "success", text: res.summary });
+      setConfirmModal({
+        id: Date.now(),
+        kind: "voice",
+        title: "Nota de voz recibida y procesada",
+        message: res.summary,
+      });
       await loadInboxData();
     } catch (err) {
       setFeedback({
@@ -492,6 +515,11 @@ export default function ContarPage() {
           ))}
         </div>
       </section>
+      <ConfirmationModal
+        modal={confirmModal}
+        durationMs={2000}
+        onClose={() => setConfirmModal(null)}
+      />
     </div>
   );
 }

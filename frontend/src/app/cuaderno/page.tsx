@@ -29,6 +29,10 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
+import {
+  ConfirmationModal,
+  type ConfirmationModalData,
+} from "@/components/ConfirmationModal";
 import { formatEuro, formatNumber } from "@/lib/format";
 import type {
   CueEntryType,
@@ -113,6 +117,7 @@ export default function CuadernoDigitalPage() {
   const [aiNote, setAiNote] = useState("");
   const [aiExtracting, setAiExtracting] = useState(false);
   const [aiFeedback, setAiFeedback] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmationModalData | null>(null);
   const [recording, setRecording] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -281,7 +286,14 @@ export default function CuadernoDigitalPage() {
     try {
       const res = await api.cueExtractMedia(file, aiNote.trim());
       applyDraftToForm(res.draft, res.matched_parcel_id, "foto");
-      setAiFeedback(`Datos leídos de «${file.name}». Comprueba el nº de registro MAPA y dosis antes de guardar.`);
+      const msg = `Datos leídos de «${file.name}». Comprueba el nº de registro MAPA y dosis antes de guardar.`;
+      setAiFeedback(msg);
+      setConfirmModal({
+        id: Date.now(),
+        kind: "photo",
+        title: "Fotografía recibida y procesada",
+        message: msg,
+      });
     } catch (err) {
       setAiFeedback(err instanceof Error ? err.message : "No se pudo leer el archivo.");
     } finally {
@@ -312,7 +324,14 @@ export default function CuadernoDigitalPage() {
         try {
           const res = await api.cueExtractMedia(audioFile, aiNote.trim());
           applyDraftToForm(res.draft, res.matched_parcel_id, "voz");
-          setAiFeedback("Audio transcrito al Cuaderno. Revisa los campos abajo y guarda.");
+          const msg = "Audio transcrito al Cuaderno. Revisa los campos abajo y guarda.";
+          setAiFeedback(msg);
+          setConfirmModal({
+            id: Date.now(),
+            kind: "voice",
+            title: "Nota de voz recibida y procesada",
+            message: msg,
+          });
         } catch (err) {
           setAiFeedback(err instanceof Error ? err.message : "No se pudo procesar el audio.");
         } finally {
@@ -1865,6 +1884,11 @@ export default function CuadernoDigitalPage() {
           </p>
         </section>
       )}
+      <ConfirmationModal
+        modal={confirmModal}
+        durationMs={2000}
+        onClose={() => setConfirmModal(null)}
+      />
     </div>
   );
 }
