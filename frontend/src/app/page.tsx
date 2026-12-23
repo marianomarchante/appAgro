@@ -1,30 +1,89 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
+  CheckCircle2,
   ChevronRight,
-  Clock,
+  Cloud,
+  CloudDrizzle,
+  CloudFog,
+  CloudLightning,
+  CloudSnow,
+  CloudSun,
+  Droplets,
   Inbox,
   Loader2,
+  MapPin,
   Mic,
   RefreshCw,
   Send,
   Sparkles,
+  Square,
+  Sun,
+  Wind,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
-import type { FarmOverviewResponse } from "@/types/agro";
-import { formatEuro, formatNumber } from "@/lib/format";
+import type { FarmOverviewResponse, WeatherForecastResponse } from "@/types/agro";
+import { formatNumber } from "@/lib/format";
+import {
+  ConfirmationModal,
+  type ConfirmationModalData,
+} from "@/components/ConfirmationModal";
+
+function HomeWeatherIcon({
+  icon,
+  className = "w-11 h-11",
+}: {
+  icon: string;
+  className?: string;
+}) {
+  switch (icon) {
+    case "sun":
+      return <Sun className={`${className} text-amber-500`} />;
+    case "cloud_sun":
+      return <CloudSun className={`${className} text-amber-600`} />;
+    case "cloud":
+      return <Cloud className={`${className} text-stone-500`} />;
+    case "fog":
+      return <CloudFog className={`${className} text-stone-500`} />;
+    case "rain":
+      return <CloudDrizzle className={`${className} text-sky-700`} />;
+    case "snow":
+      return <CloudSnow className={`${className} text-sky-500`} />;
+    case "storm":
+      return <CloudLightning className={`${className} text-[#4A1942]`} />;
+    default:
+      return <CloudSun className={`${className} text-amber-600`} />;
+  }
+}
 
 export default function InicioPage() {
   const router = useRouter();
   const { user, activeCompany } = useAuth();
   const [overview, setOverview] = useState<FarmOverviewResponse | null>(null);
+  const [weather, setWeather] = useState<WeatherForecastResponse | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState("");
   const [updatingApp, setUpdatingApp] = useState(false);
+
+  // Grabación "Hablar nota" idéntica a Contar
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [voiceBusy, setVoiceBusy] = useState<string | null>(null);
+  const [voiceFeedback, setVoiceFeedback] = useState<{
+    type: "success" | "warning" | "error";
+    text: string;
+  } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmationModalData | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Limpiar parámetro temporal de recarga forzada en la URL tras actualizar
   useEffect(() => {
@@ -37,6 +96,42 @@ export default function InicioPage() {
       window.history.replaceState({}, "", cleanUrl);
     }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, []);
+
+  async function loadHomeData() {
+    setLoading(true);
+    setWeatherLoading(true);
+    try {
+      const ov = await api.getOverview();
+      setOverview(ov);
+      const firstParcelId = ov.by_parcel?.[0]?.parcel_id;
+      const wPromise =
+        firstParcelId !== undefined
+          ? api.weatherForParcel(firstParcelId)
+          : api.weatherForFarm();
+      wPromise
+        .then(setWeather)
+        .catch(() => setWeather(null))
+        .finally(() => setWeatherLoading(false));
+    } catch {
+      setOverview(null);
+      setWeather(null);
+      setWeatherLoading(false);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!user) return;
+    void loadHomeData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, activeCompany?.id]);
 
   async function handleHardRefreshApp() {
     if (updatingApp || typeof window === "undefined") return;
@@ -58,15 +153,94 @@ export default function InicioPage() {
     window.location.replace(url.toString());
   }
 
-  useEffect(() => {
-    if (!user) return;
-    setLoading(true);
-    api
-      .getOverview()
-      .then(setOverview)
-      .catch(() => setOverview(null))
-      .finally(() => setLoading(false));
-  }, [user, activeCompany?.id]);
+  async function startRecording() {
+    setVoiceFeedback(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      audioFileInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "audio/mp4";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (timerRef.current) clearInterval(timerRef.current);
+        setRecordSeconds(0);
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        if (blob.size < 500) return;
+        setVoiceBusy("Escuchando tu nota de voz con Gemini...");
+        try {
+          const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+          const res = await api.ingestAudio(blob, `nota_voz.${ext}`);
+          setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
+          setConfirmModal({
+            id: Date.now(),
+            kind: "voice",
+            title: "Nota de voz recibida y procesada",
+            message: res.summary,
+          });
+          api.getOverview().then(setOverview).catch(() => {});
+        } catch (err) {
+          setVoiceFeedback({
+            type: "error",
+            text: err instanceof Error ? err.message : "No se pudo procesar el audio.",
+          });
+        } finally {
+          setVoiceBusy(null);
+        }
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setRecordSeconds(0);
+      timerRef.current = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
+    } catch {
+      setVoiceFeedback({
+        type: "warning",
+        text: "No se pudo abrir el micrófono (recuerda entrar por https://agro.villartero.com). Puedes subir un archivo de audio o entrar en Contar.",
+      });
+    }
+  }
+
+  function stopRecording() {
+    setRecording(false);
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    }
+  }
+
+  async function handleAudioFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setVoiceBusy(`Escuchando "${file.name}"...`);
+    setVoiceFeedback(null);
+    try {
+      const res = await api.ingestAudio(file, file.name);
+      setVoiceFeedback({ type: "success", text: res.summary });
+      setConfirmModal({
+        id: Date.now(),
+        kind: "voice",
+        title: "Nota de voz recibida y procesada",
+        message: res.summary,
+      });
+      api.getOverview().then(setOverview).catch(() => {});
+    } catch (err) {
+      setVoiceFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "No se pudo procesar el audio.",
+      });
+    } finally {
+      setVoiceBusy(null);
+    }
+  }
 
   function handleAskSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -79,17 +253,15 @@ export default function InicioPage() {
   }
 
   const userFirstName = user?.full_name?.trim().split(/\s+/)[0];
-  const farmerName = userFirstName || overview?.profile?.farmer_name || "Virginia";
-  const ganado = overview ? overview.summary.dinero_limpio_sin_ayudas : 0;
+  const farmerName = userFirstName || overview?.profile?.farmer_name || "Usuario";
   const totalHa = overview ? overview.summary.superficie_total_ha : 0;
   const firstParcelName = overview?.by_parcel?.[0]?.name;
-  const workloadAlert = overview?.workload_alert;
-  const topGap = overview?.missing_gaps?.[0];
   const pendingCount = overview?.pending_inbox_count || 0;
+  const todayForecast = weather?.daily?.[0];
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      {/* Tarjeta principal estilo Besana: saludo + paisaje viñedo + cifra limpia */}
+      {/* Tarjeta principal de inicio */}
       <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl overflow-hidden shadow-sm">
         <div className="px-5 pt-5 pb-3 flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -122,7 +294,7 @@ export default function InicioPage() {
           </div>
         </div>
 
-        {/* Ilustración limpia de viñedo / tierra / sol */}
+        {/* Ilustración limpia de campo / tierra / sol */}
         <div className="w-full h-36 sm:h-44 overflow-hidden">
           <svg
             viewBox="0 0 800 220"
@@ -134,7 +306,6 @@ export default function InicioPage() {
             <circle cx="715" cy="48" r="28" fill="#FFF7D6" />
             <path d="M0 110 Q220 55 440 95 T800 75 L800 220 L0 220 Z" fill="#9A89B8" />
             <path d="M0 120 Q280 95 520 112 T800 105 L800 220 L0 220 Z" fill="#9E6240" />
-            {/* Hileras de cepas */}
             <g fill="#4E8A4F">
               {[45, 130, 215, 300, 385, 470, 555, 640, 725].map((cx) => (
                 <circle key={`r1-${cx}`} cx={cx} cy={135} r={16} />
@@ -149,85 +320,150 @@ export default function InicioPage() {
           </svg>
         </div>
 
-        {/* Cifra grande en palabras de la calle */}
+        {/* Resumen climatológico compacto + botón Hablar nota */}
         <div className="p-5 sm:p-6 space-y-5">
           {loading ? (
             <div className="py-6 flex items-center gap-3 text-stone-700 font-bold">
               <Loader2 className="w-6 h-6 animate-spin text-[#4A1942]" />
-              Cargando tus cuentas...
+              Cargando tu explotación...
             </div>
           ) : (
             <>
-              <div className="flex items-end justify-between gap-4">
-                <div>
-                  <p className="text-base font-bold text-stone-600">
-                    Esta campaña llevas ganado
-                  </p>
-                  <p className="text-4xl sm:text-5xl font-black text-stone-950 mt-1 tracking-tight">
-                    {formatEuro(ganado)}
-                  </p>
-                  <p className="text-sm font-semibold text-stone-600 mt-1">
-                    Sin contar ayudas ni impuestos
-                    {overview && overview.summary.total_ayudas > 0
-                      ? ` (+${formatEuro(overview.summary.total_ayudas)} en ayudas PAC)`
-                      : ""}
-                  </p>
-                </div>
-                <span className="text-lg font-extrabold text-stone-700 shrink-0">
-                  {formatNumber(totalHa)} ha
-                </span>
+              {/* Datos climatológicos muy resumidos */}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                {weatherLoading ? (
+                  <div className="flex items-center gap-2.5 text-stone-600 font-bold text-sm">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#4A1942]" />
+                    Consultando el tiempo en tu explotación...
+                  </div>
+                ) : weather ? (
+                  <>
+                    <div className="flex items-center gap-3.5">
+                      <HomeWeatherIcon icon={weather.current.icon} className="w-12 h-12 shrink-0" />
+                      <div>
+                        <p className="text-xs font-extrabold text-[#4A1942] inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5" />
+                          {weather.location_label}
+                        </p>
+                        <div className="flex items-baseline gap-2.5">
+                          <span className="text-3xl sm:text-4xl font-black text-stone-950 tracking-tight">
+                            {weather.current.temp_c} °C
+                          </span>
+                          <span className="text-sm sm:text-base font-extrabold text-stone-700">
+                            {weather.current.description}
+                          </span>
+                        </div>
+                        {todayForecast && (
+                          <p className="text-xs font-bold text-stone-600">
+                            Hoy: {todayForecast.temp_min}° / {todayForecast.temp_max}° ·{" "}
+                            {weather.spray_window.label}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm font-bold text-stone-700">
+                      <span className="inline-flex items-center gap-1 bg-[#FAF8F5] border border-[#DFD6CC] rounded-xl px-2.5 py-1.5">
+                        <Wind className="w-4 h-4 text-[#4A1942]" />
+                        {weather.current.wind_kmh} km/h
+                      </span>
+                      <span className="inline-flex items-center gap-1 bg-[#FAF8F5] border border-[#DFD6CC] rounded-xl px-2.5 py-1.5">
+                        <Droplets className="w-4 h-4 text-sky-700" />
+                        {weather.current.humidity_pct}%
+                      </span>
+                      <span className="inline-flex items-center gap-1 bg-[#FAF8F5] border border-[#DFD6CC] rounded-xl px-2.5 py-1.5">
+                        Lluvia 7d: <strong>{weather.summary_7d.total_rain_mm} mm</strong>
+                      </span>
+                      <span className="text-sm font-extrabold text-stone-700">
+                        {formatNumber(totalHa)} ha
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between w-full">
+                    <p className="text-sm font-bold text-stone-600">
+                      Previsión climatológica no disponible en este momento.
+                    </p>
+                    <span className="text-base font-extrabold text-stone-700 shrink-0">
+                      {formatNumber(totalHa)} ha
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {/* UN SOLO AVISO PRIORITARIO (Empresa vacía, horas en mes punta o dato que falta) */}
-              {overview && overview.by_parcel.length === 0 ? (
-                <Link
-                  href="/radiografia"
-                  className="block bg-[#FEF9E7] hover:bg-[#FDF2C8] border-2 border-[#E5C158] rounded-2xl p-4 sm:p-5 transition-colors"
+              {/* Opción "Hablar nota" idéntica a la del menú Contar */}
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={recording ? stopRecording : startRecording}
+                  disabled={Boolean(voiceBusy)}
+                  className={`w-full min-h-[104px] p-4 rounded-2xl border-2 text-left flex flex-col justify-between shadow-sm cursor-pointer disabled:opacity-60 ${
+                    recording
+                      ? "bg-[#B91C1C] text-white border-red-900 animate-pulse"
+                      : "bg-[#4A1942] hover:bg-[#381132] text-white border-[#4A1942]"
+                  }`}
                 >
-                  <p className="text-lg font-black text-stone-950">
-                    Tu explotación está lista para empezar desde cero
-                  </p>
-                  <p className="text-base font-semibold text-stone-800 mt-1">
-                    Añade tu primera parcela en «Tu explotación» o manda una factura en «Contar». Tus datos están completamente aislados para {activeCompany?.name || "tu empresa"}.
-                  </p>
-                  <p className="text-base font-black text-[#4A1942] pt-2 inline-flex items-center gap-1">
-                    Añadir mi primera parcela <ChevronRight className="w-5 h-5" />
-                  </p>
-                </Link>
-              ) : workloadAlert ? (
-                <Link
-                  href="/simuladores?tab=mechanize"
-                  className="block bg-[#FEF9E7] hover:bg-[#FDF2C8] border-2 border-[#E5C158] rounded-2xl p-4 sm:p-5 transition-colors"
-                >
-                  <div className="flex items-start gap-3">
-                    <Clock className="w-6 h-6 text-[#4A1942] shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <p className="text-lg font-black text-stone-950">
-                        {workloadAlert.title}
-                      </p>
-                      <p className="text-base font-semibold text-stone-800 leading-snug">
-                        {workloadAlert.message}
-                      </p>
-                      <p className="text-base font-black text-[#4A1942] pt-1 inline-flex items-center gap-1">
-                        Ver opciones <ChevronRight className="w-5 h-5" />
-                      </p>
+                  <div className="flex items-center justify-between w-full">
+                    <div className="w-10 h-10 rounded-full bg-[#F2C94C] text-[#381132] flex items-center justify-center">
+                      {recording ? (
+                        <Square className="w-5 h-5 fill-[#381132]" />
+                      ) : (
+                        <Mic className="w-6 h-6" />
+                      )}
                     </div>
+                    <span className="text-xs font-extrabold bg-white/15 px-2.5 py-1 rounded-full">
+                      {recording ? `${recordSeconds}s · Parar` : "Dictar"}
+                    </span>
                   </div>
-                </Link>
-              ) : topGap ? (
-                <Link
-                  href="/radiografia"
-                  className="block bg-[#FEF9E7] hover:bg-[#FDF2C8] border-2 border-[#E5C158] rounded-2xl p-4 sm:p-5 transition-colors"
-                >
-                  <p className="text-lg font-black text-stone-950">{topGap.title}</p>
-                  <p className="text-base font-semibold text-stone-800 mt-1">
-                    {topGap.question}
+                  <p className="text-lg font-extrabold mt-2">
+                    {recording ? "Enviar voz" : "Hablar nota"}
                   </p>
-                  <p className="text-base font-black text-[#4A1942] pt-2 inline-flex items-center gap-1">
-                    Completar dato <ChevronRight className="w-5 h-5" />
-                  </p>
-                </Link>
-              ) : null}
+                </button>
+
+                <input
+                  ref={audioFileInputRef}
+                  type="file"
+                  accept="audio/*"
+                  className="hidden"
+                  onChange={handleAudioFileUpload}
+                />
+
+                {voiceBusy && (
+                  <div className="bg-[#FEF9E7] border-2 border-[#E5C158] rounded-2xl p-3.5 flex items-center gap-2.5 text-sm font-extrabold text-[#4A1942]">
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    <span>{voiceBusy}</span>
+                  </div>
+                )}
+
+                {voiceFeedback && (
+                  <div
+                    className={`rounded-2xl p-3.5 border-2 text-sm font-bold flex flex-wrap items-center justify-between gap-2 ${
+                      voiceFeedback.type === "success"
+                        ? "bg-emerald-50 border-[#1E6B43] text-emerald-950"
+                        : voiceFeedback.type === "warning"
+                        ? "bg-[#FEF9E7] border-[#E5C158] text-stone-950"
+                        : "bg-red-50 border-red-400 text-[#B91C1C]"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {voiceFeedback.type === "success" ? (
+                        <CheckCircle2 className="w-5 h-5 shrink-0 text-[#1E6B43]" />
+                      ) : (
+                        <AlertTriangle className="w-5 h-5 shrink-0" />
+                      )}
+                      {voiceFeedback.text}
+                    </span>
+                    {voiceFeedback.type !== "error" && (
+                      <Link
+                        href="/buzon"
+                        className="text-xs font-black text-[#4A1942] underline shrink-0"
+                      >
+                        Confirmar en Contar →
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Enlaces limpios: Tu explotación | Cuaderno CUE | Estudio cultivos | Tus decisiones | Contar | Precios */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
@@ -332,6 +568,12 @@ export default function InicioPage() {
           ))}
         </div>
       </section>
+
+      <ConfirmationModal
+        modal={confirmModal}
+        durationMs={2000}
+        onClose={() => setConfirmModal(null)}
+      />
     </div>
   );
 }
