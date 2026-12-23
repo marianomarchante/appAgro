@@ -82,6 +82,19 @@ const BLOCK_OPTIONS: Array<{
   },
 ];
 
+function roundDecimalStr(
+  value: number | string | null | undefined,
+  decimals = 2
+): string {
+  if (value === null || value === undefined || value === "") return "";
+  const num =
+    typeof value === "number" ? value : Number(String(value).trim().replace(",", "."));
+  if (!Number.isFinite(num)) return "";
+  const factor = Math.pow(10, decimals);
+  const rounded = Math.round((num + Number.EPSILON) * factor) / factor;
+  return String(rounded);
+}
+
 export default function CuadernoDigitalPage() {
   const { user, activeCompany } = useAuth();
 
@@ -183,7 +196,7 @@ export default function CuadernoDigitalPage() {
 
       if (!parcelId && pList.length > 0) {
         setParcelId(String(pList[0].id));
-        setTreatedAreaHa(String(pList[0].hectares));
+        setTreatedAreaHa(roundDecimalStr(pList[0].hectares, 2));
         setCropName(pList[0].crop_type);
       }
       if (!applicatorId && ov.applicators.length > 0) {
@@ -208,7 +221,7 @@ export default function CuadernoDigitalPage() {
     setParcelId(val);
     const p = parcels.find((item) => String(item.id) === val);
     if (p) {
-      setTreatedAreaHa(String(p.hectares));
+      setTreatedAreaHa(roundDecimalStr(p.hectares, 2));
       setCropName(p.crop_type);
     }
   }
@@ -224,23 +237,23 @@ export default function CuadernoDigitalPage() {
       handleSelectParcel(String(matchedParcelId));
     }
     if (draft.crop_name) setCropName(draft.crop_name);
-    if (draft.treated_area_ha) setTreatedAreaHa(String(draft.treated_area_ha));
+    if (draft.treated_area_ha) setTreatedAreaHa(roundDecimalStr(draft.treated_area_ha, 2));
     if (draft.product_name) setProductName(draft.product_name);
     if (draft.mapa_reg_number) setMapaRegNumber(draft.mapa_reg_number);
     if (draft.active_substance) setActiveSubstance(draft.active_substance);
     if (draft.pest_target) setPestTarget(draft.pest_target);
-    if (draft.dose_value !== null) setDoseValue(String(draft.dose_value));
+    if (draft.dose_value !== null) setDoseValue(roundDecimalStr(draft.dose_value, 2));
     if (draft.dose_unit) setDoseUnit(draft.dose_unit);
-    if (draft.broth_volume_l_ha !== null) setBrothVolume(String(draft.broth_volume_l_ha));
-    if (draft.safety_days !== null) setSafetyDays(String(draft.safety_days));
+    if (draft.broth_volume_l_ha !== null) setBrothVolume(roundDecimalStr(draft.broth_volume_l_ha, 0));
+    if (draft.safety_days !== null) setSafetyDays(roundDecimalStr(draft.safety_days, 0));
     if (draft.fertilizer_type) setFertilizerType(draft.fertilizer_type);
-    if (draft.n_pct !== null) setNPct(String(draft.n_pct));
-    if (draft.p_pct !== null) setPPct(String(draft.p_pct));
-    if (draft.k_pct !== null) setKPct(String(draft.k_pct));
-    if (draft.water_m3_ha !== null) setWaterM3Ha(String(draft.water_m3_ha));
-    if (draft.harvest_kg !== null) setHarvestKg(String(draft.harvest_kg));
+    if (draft.n_pct !== null) setNPct(roundDecimalStr(draft.n_pct, 1));
+    if (draft.p_pct !== null) setPPct(roundDecimalStr(draft.p_pct, 1));
+    if (draft.k_pct !== null) setKPct(roundDecimalStr(draft.k_pct, 1));
+    if (draft.water_m3_ha !== null) setWaterM3Ha(roundDecimalStr(draft.water_m3_ha, 1));
+    if (draft.harvest_kg !== null) setHarvestKg(roundDecimalStr(draft.harvest_kg, 1));
     if (draft.harvest_destination) setHarvestDestination(draft.harvest_destination);
-    if (draft.cost_eur !== null) setCostEur(String(draft.cost_eur));
+    if (draft.cost_eur !== null) setCostEur(roundDecimalStr(draft.cost_eur, 2));
     if (draft.notes) setNotes(draft.notes);
     setEntrySource(src);
   }
@@ -320,10 +333,12 @@ export default function CuadernoDigitalPage() {
     setSaveSuccess(null);
     setError(null);
     try {
-      const toNum = (s: string) => {
+      const toNum = (s: string, decimals = 2) => {
         if (!s.trim()) return null;
         const n = Number(s.replace(",", "."));
-        return Number.isFinite(n) ? n : null;
+        if (!Number.isFinite(n)) return null;
+        const factor = Math.pow(10, decimals);
+        return Math.round((n + Number.EPSILON) * factor) / factor;
       };
       await api.cueCreateEntry({
         entry_type: entryType,
@@ -810,7 +825,7 @@ export default function CuadernoDigitalPage() {
                   <option value="">-- Seleccionar parcela --</option>
                   {parcels.map((p) => (
                     <option key={p.id} value={String(p.id)}>
-                      {p.name} ({p.hectares} ha{p.sigpac_ref ? ` · ${p.sigpac_ref}` : ""})
+                      {p.name} ({roundDecimalStr(p.hectares, 2)} ha{p.sigpac_ref ? ` · ${p.sigpac_ref}` : ""})
                     </option>
                   ))}
                 </select>
@@ -826,6 +841,7 @@ export default function CuadernoDigitalPage() {
                   min="0.01"
                   value={treatedAreaHa}
                   onChange={(e) => setTreatedAreaHa(e.target.value)}
+                  onBlur={() => setTreatedAreaHa((v) => roundDecimalStr(v, 2))}
                   placeholder="Ej. 4.5"
                   className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold text-sm"
                 />
@@ -944,6 +960,7 @@ export default function CuadernoDigitalPage() {
                         required
                         value={doseValue}
                         onChange={(e) => setDoseValue(e.target.value)}
+                        onBlur={() => setDoseValue((v) => roundDecimalStr(v, 2))}
                         placeholder="3.0"
                         className="w-full min-h-[42px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-extrabold text-sm"
                       />
@@ -1100,10 +1117,11 @@ export default function CuadernoDigitalPage() {
                       </label>
                       <input
                         type="number"
-                        step="1"
+                        step="0.01"
                         required
                         value={doseValue}
                         onChange={(e) => setDoseValue(e.target.value)}
+                        onBlur={() => setDoseValue((v) => roundDecimalStr(v, 2))}
                         placeholder="300"
                         className="w-full min-h-[42px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-extrabold text-sm"
                       />
@@ -1132,6 +1150,7 @@ export default function CuadernoDigitalPage() {
                       step="0.1"
                       value={nPct}
                       onChange={(e) => setNPct(e.target.value)}
+                      onBlur={() => setNPct((v) => roundDecimalStr(v, 1))}
                       placeholder="15"
                       className="w-full min-h-[42px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-extrabold text-sm"
                     />
@@ -1145,6 +1164,7 @@ export default function CuadernoDigitalPage() {
                       step="0.1"
                       value={pPct}
                       onChange={(e) => setPPct(e.target.value)}
+                      onBlur={() => setPPct((v) => roundDecimalStr(v, 1))}
                       placeholder="15"
                       className="w-full min-h-[42px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-extrabold text-sm"
                     />
@@ -1158,6 +1178,7 @@ export default function CuadernoDigitalPage() {
                       step="0.1"
                       value={kPct}
                       onChange={(e) => setKPct(e.target.value)}
+                      onBlur={() => setKPct((v) => roundDecimalStr(v, 1))}
                       placeholder="15"
                       className="w-full min-h-[42px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-extrabold text-sm"
                     />
@@ -1175,10 +1196,11 @@ export default function CuadernoDigitalPage() {
                   </label>
                   <input
                     type="number"
-                    step="1"
+                    step="0.1"
                     required
                     value={waterM3Ha}
                     onChange={(e) => setWaterM3Ha(e.target.value)}
+                    onBlur={() => setWaterM3Ha((v) => roundDecimalStr(v, 1))}
                     placeholder="Ej. 150"
                     className="w-full min-h-[42px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-extrabold text-sm"
                   />
@@ -1210,10 +1232,11 @@ export default function CuadernoDigitalPage() {
                   </label>
                   <input
                     type="number"
-                    step="1"
+                    step="0.1"
                     required
                     value={harvestKg}
                     onChange={(e) => setHarvestKg(e.target.value)}
+                    onBlur={() => setHarvestKg((v) => roundDecimalStr(v, 1))}
                     placeholder="Ej. 32500"
                     className="w-full min-h-[42px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-extrabold text-sm"
                   />
@@ -1258,6 +1281,7 @@ export default function CuadernoDigitalPage() {
                   step="0.01"
                   value={costEur}
                   onChange={(e) => setCostEur(e.target.value)}
+                  onBlur={() => setCostEur((v) => roundDecimalStr(v, 2))}
                   placeholder="Ej. 140"
                   className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold text-sm"
                 />

@@ -26,6 +26,14 @@ interface QuickConfirmCardProps {
 
 const ALL_CATEGORIES = Object.entries(CATEGORY_LABELS) as [CategoryKey, string][];
 
+function roundStr(val: number | string | null | undefined, decimals = 2): string {
+  if (val === null || val === undefined || val === "") return "";
+  const num = typeof val === "number" ? val : Number(String(val).trim().replace(",", "."));
+  if (!Number.isFinite(num)) return "";
+  const factor = Math.pow(10, decimals);
+  return String(Math.round((num + Number.EPSILON) * factor) / factor);
+}
+
 export function QuickConfirmCard({
   tx,
   parcels,
@@ -36,13 +44,13 @@ export function QuickConfirmCard({
   const [concept, setConcept] = useState(tx.concept);
   const [txType, setTxType] = useState<"ingreso" | "gasto">(tx.tx_type);
   const [category, setCategory] = useState<CategoryKey>(tx.category);
-  const [amount, setAmount] = useState(String(tx.amount));
+  const [amount, setAmount] = useState(roundStr(tx.amount, 2));
   const [parcelId, setParcelId] = useState<string>(
     tx.parcel_id !== null ? String(tx.parcel_id) : ""
   );
   const [isEstimated, setIsEstimated] = useState<boolean>(Boolean(tx.is_estimated));
   const [laborHours, setLaborHours] = useState<string>(
-    tx.labor_hours !== null && tx.labor_hours !== undefined ? String(tx.labor_hours) : ""
+    tx.labor_hours !== null && tx.labor_hours !== undefined ? roundStr(tx.labor_hours, 2) : ""
   );
   const [saving, setSaving] = useState(false);
 
@@ -215,6 +223,7 @@ export function QuickConfirmCard({
             min="0"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
+            onBlur={() => setAmount((v) => roundStr(v, 2))}
             className="w-full min-h-[48px] px-3.5 rounded-xl border-2 border-[#DFD6CC] text-lg font-black text-stone-900 focus:border-[#4A1942] focus:outline-none"
           />
         </div>
@@ -226,11 +235,12 @@ export function QuickConfirmCard({
           </label>
           <input
             type="number"
-            step="0.5"
+            step="0.01"
             min="0"
             placeholder="Ej: 12"
             value={laborHours}
             onChange={(e) => setLaborHours(e.target.value)}
+            onBlur={() => setLaborHours((v) => roundStr(v, 2))}
             className="w-full min-h-[48px] px-3.5 rounded-xl border-2 border-[#DFD6CC] text-base font-bold text-stone-900 focus:border-[#4A1942] focus:outline-none"
           />
         </div>

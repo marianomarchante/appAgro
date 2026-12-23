@@ -2544,6 +2544,23 @@ def cue_delete_entry(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _round_cue_draft(draft: dict[str, Any]) -> dict[str, Any]:
+    """Redondea automáticamente los campos numéricos extraídos por voz/IA para ajustarlos a los formularios."""
+    two_dec = ("treated_area_ha", "dose_value", "cost_eur")
+    one_dec = ("n_pct", "p_pct", "k_pct", "water_m3_ha", "harvest_kg")
+    for k in two_dec:
+        if draft.get(k) is not None:
+            draft[k] = round(float(draft[k]), 2)
+    for k in one_dec:
+        if draft.get(k) is not None:
+            draft[k] = round(float(draft[k]), 1)
+    if draft.get("broth_volume_l_ha") is not None:
+        draft["broth_volume_l_ha"] = round(float(draft["broth_volume_l_ha"]))
+    if draft.get("safety_days") is not None:
+        draft["safety_days"] = max(0, int(round(float(draft["safety_days"]))))
+    return draft
+
+
 @router.post("/cue/extract/text")
 def cue_extract_text(
     payload: CueTextExtractRequest,
@@ -2567,7 +2584,7 @@ def cue_extract_text(
         "ai_mode": ai_mode,
         "model_used": model_used,
         "matched_parcel_id": matched_parcel_id,
-        "draft": extracted.model_dump(),
+        "draft": _round_cue_draft(extracted.model_dump()),
     }
 
 
@@ -2608,7 +2625,7 @@ async def cue_extract_media(
         "ai_mode": ai_mode,
         "model_used": model_used,
         "matched_parcel_id": matched_parcel_id,
-        "draft": extracted.model_dump(),
+        "draft": _round_cue_draft(extracted.model_dump()),
     }
 
 
