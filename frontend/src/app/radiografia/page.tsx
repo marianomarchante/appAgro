@@ -763,9 +763,15 @@ export default function TuExplotacionPage() {
       <ParcelWeatherCard
         parcels={by_parcel}
         selectedParcelId={weatherParcelId}
-        onSelectParcel={(id) => {
+        onSelectParcel={(id, groupParcelIds) => {
           setWeatherParcelId(id);
-          setSelectedParcelIds(id !== null ? [id] : []);
+          setSelectedParcelIds(
+            groupParcelIds && groupParcelIds.length > 0
+              ? groupParcelIds
+              : id !== null
+              ? [id]
+              : []
+          );
         }}
       />
 

@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
+  Clock,
   Cloud,
   CloudDrizzle,
   CloudFog,
@@ -24,6 +25,7 @@ import {
   Square,
   Sun,
   Wind,
+  Wrench,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
@@ -61,6 +63,24 @@ function HomeWeatherIcon({
   }
 }
 
+const COMMON_LABORS = ["Arado", "Tratamiento", "Poda", "Sarmentar", "Recolectar"] as const;
+
+const HALF_HOUR_OPTIONS: number[] = Array.from({ length: 32 }, (_, idx) => (idx + 1) * 0.5);
+
+function formatHalfHourOption(hours: number): string {
+  return Number.isInteger(hours)
+    ? `${hours} h`
+    : `${hours.toFixed(1).replace(".", ",")} h`;
+}
+
+interface GroupedFarmOption {
+  key: string;
+  name: string;
+  parcelId: number;
+  count: number;
+  totalHa: number;
+}
+
 export default function InicioPage() {
   const router = useRouter();
   const { user, activeCompany } = useAuth();
@@ -70,6 +90,11 @@ export default function InicioPage() {
   const [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState("");
   const [updatingApp, setUpdatingApp] = useState(false);
+
+  // Refuerzos desplegables para "Hablar nota" (labor, finca agrupada y horas en tramos de 0,5 h)
+  const [selectedLabor, setSelectedLabor] = useState<string>("");
+  const [selectedFarmKey, setSelectedFarmKey] = useState<string>("");
+  const [selectedHours, setSelectedHours] = useState<string>("");
 
   // Grabación "Hablar nota" idéntica a Contar
   const [recording, setRecording] = useState(false);
@@ -84,6 +109,50 @@ export default function InicioPage() {
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const voiceHintsRef = useRef<{
+    labor: string | null;
+    parcel_id: number | null;
+    parcel_name: string | null;
+    hours: number | null;
+  }>({ labor: null, parcel_id: null, parcel_name: null, hours: null });
+
+  const farmOptions = useMemo<GroupedFarmOption[]>(() => {
+    const parcels = overview?.by_parcel ?? [];
+    const map = new Map<string, GroupedFarmOption>();
+    for (const p of parcels) {
+      const cleanName = p.name.trim();
+      const key = cleanName.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+        existing.totalHa += p.hectares;
+      } else {
+        map.set(key, {
+          key,
+          name: cleanName,
+          parcelId: p.parcel_id,
+          count: 1,
+          totalHa: p.hectares,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  }, [overview?.by_parcel]);
+
+  const selectedFarm = useMemo(
+    () => farmOptions.find((f) => f.key === selectedFarmKey) || null,
+    [farmOptions, selectedFarmKey]
+  );
+
+  useEffect(() => {
+    const parsedHours = selectedHours ? Number(selectedHours) : null;
+    voiceHintsRef.current = {
+      labor: selectedLabor || null,
+      parcel_id: selectedFarm ? selectedFarm.parcelId : null,
+      parcel_name: selectedFarm ? selectedFarm.name : null,
+      hours: parsedHours && Number.isFinite(parsedHours) && parsedHours > 0 ? parsedHours : null,
+    };
+  }, [selectedLabor, selectedFarm, selectedHours]);
 
   // Limpiar parámetro temporal de recarga forzada en la URL tras actualizar
   useEffect(() => {
@@ -129,6 +198,7 @@ export default function InicioPage() {
 
   useEffect(() => {
     if (!user) return;
+    setSelectedFarmKey("");
     void loadHomeData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, activeCompany?.id]);
@@ -178,7 +248,7 @@ export default function InicioPage() {
         setVoiceBusy("Escuchando tu nota de voz con Gemini...");
         try {
           const ext = mimeType.includes("mp4") ? "m4a" : "webm";
-          const res = await api.ingestAudio(blob, `nota_voz.${ext}`);
+          const res = await api.ingestAudio(blob, `nota_voz.${ext}`, voiceHintsRef.current);
           setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
           setConfirmModal({
             id: Date.now(),
@@ -223,8 +293,8 @@ export default function InicioPage() {
     setVoiceBusy(`Escuchando "${file.name}"...`);
     setVoiceFeedback(null);
     try {
-      const res = await api.ingestAudio(file, file.name);
-      setVoiceFeedback({ type: "success", text: res.summary });
+      const res = await api.ingestAudio(file, file.name, voiceHintsRef.current);
+      setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
       setConfirmModal({
         id: Date.now(),
         kind: "voice",
@@ -259,8 +329,10 @@ export default function InicioPage() {
   const pendingCount = overview?.pending_inbox_count || 0;
   const todayForecast = weather?.daily?.[0];
 
+  const hasVoiceHints = Boolean(selectedLabor || selectedFarm || selectedHours);
+
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6">
       {/* Tarjeta principal de inicio */}
       <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl overflow-hidden shadow-sm">
         <div className="px-5 pt-5 pb-3 flex flex-wrap items-start justify-between gap-2">
@@ -391,34 +463,143 @@ export default function InicioPage() {
                 )}
               </div>
 
-              {/* Opción "Hablar nota" idéntica a la del menú Contar */}
+              {/* Opción "Hablar nota" reforzada con desplegables de Labor, Finca y Horas */}
               <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={recording ? stopRecording : startRecording}
-                  disabled={Boolean(voiceBusy)}
-                  className={`w-full min-h-[104px] p-4 rounded-2xl border-2 text-left flex flex-col justify-between shadow-sm cursor-pointer disabled:opacity-60 ${
-                    recording
-                      ? "bg-[#B91C1C] text-white border-red-900 animate-pulse"
-                      : "bg-[#4A1942] hover:bg-[#381132] text-white border-[#4A1942]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <div className="w-10 h-10 rounded-full bg-[#F2C94C] text-[#381132] flex items-center justify-center">
-                      {recording ? (
-                        <Square className="w-5 h-5 fill-[#381132]" />
-                      ) : (
-                        <Mic className="w-6 h-6" />
-                      )}
-                    </div>
-                    <span className="text-xs font-extrabold bg-white/15 px-2.5 py-1 rounded-full">
-                      {recording ? `${recordSeconds}s · Parar` : "Dictar"}
-                    </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(0,0.85fr)] gap-3 items-stretch">
+                  {/* Izquierda: Labores más comunes */}
+                  <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-2xl p-3 flex flex-col justify-between gap-1.5">
+                    <label
+                      htmlFor="home-voice-labor"
+                      className="text-xs font-extrabold uppercase tracking-wide text-[#4A1942] inline-flex items-center gap-1"
+                    >
+                      <Wrench className="w-3.5 h-3.5 shrink-0" />
+                      Labor
+                    </label>
+                    <select
+                      id="home-voice-labor"
+                      value={selectedLabor}
+                      onChange={(e) => setSelectedLabor(e.target.value)}
+                      disabled={Boolean(voiceBusy)}
+                      className="w-full min-h-[46px] px-2.5 rounded-xl border-2 border-[#DFD6CC] bg-white text-sm font-extrabold text-stone-900 focus:border-[#4A1942] focus:outline-none cursor-pointer disabled:opacity-60"
+                    >
+                      <option value="">Automática</option>
+                      {COMMON_LABORS.map((labor) => (
+                        <option key={labor} value={labor}>
+                          {labor}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <p className="text-lg font-extrabold mt-2">
-                    {recording ? "Enviar voz" : "Hablar nota"}
-                  </p>
-                </button>
+
+                  {/* Centro: Botón Hablar nota */}
+                  <button
+                    type="button"
+                    onClick={recording ? stopRecording : startRecording}
+                    disabled={Boolean(voiceBusy)}
+                    className={`w-full min-h-[96px] p-4 rounded-2xl border-2 text-left flex flex-col justify-between shadow-sm cursor-pointer disabled:opacity-60 ${
+                      recording
+                        ? "bg-[#B91C1C] text-white border-red-900 animate-pulse"
+                        : "bg-[#4A1942] hover:bg-[#381132] text-white border-[#4A1942]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <div className="w-10 h-10 rounded-full bg-[#F2C94C] text-[#381132] flex items-center justify-center">
+                        {recording ? (
+                          <Square className="w-5 h-5 fill-[#381132]" />
+                        ) : (
+                          <Mic className="w-6 h-6" />
+                        )}
+                      </div>
+                      <span className="text-xs font-extrabold bg-white/15 px-2.5 py-1 rounded-full">
+                        {recording ? `${recordSeconds}s · Parar` : "Dictar"}
+                      </span>
+                    </div>
+                    <p className="text-lg font-extrabold mt-2">
+                      {recording ? "Enviar voz" : "Hablar nota"}
+                    </p>
+                  </button>
+
+                  {/* Derecha del botón: Fincas rústicas (agrupadas en una sola entrada) */}
+                  <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-2xl p-3 flex flex-col justify-between gap-1.5">
+                    <label
+                      htmlFor="home-voice-farm"
+                      className="text-xs font-extrabold uppercase tracking-wide text-[#4A1942] inline-flex items-center gap-1"
+                    >
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      Finca
+                    </label>
+                    <select
+                      id="home-voice-farm"
+                      value={selectedFarmKey}
+                      onChange={(e) => setSelectedFarmKey(e.target.value)}
+                      disabled={Boolean(voiceBusy)}
+                      className="w-full min-h-[46px] px-2.5 rounded-xl border-2 border-[#DFD6CC] bg-white text-sm font-extrabold text-stone-900 focus:border-[#4A1942] focus:outline-none cursor-pointer disabled:opacity-60"
+                    >
+                      <option value="">Todas / auto</option>
+                      {farmOptions.map((farm) => (
+                        <option key={farm.key} value={farm.key}>
+                          {farm.count > 1
+                            ? `${farm.name} (${farm.count} parc. · ${formatNumber(farm.totalHa, 2)} ha)`
+                            : `${farm.name} (${formatNumber(farm.totalHa, 2)} ha)`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Derecha de fincas: Duración de la labor en tramos de media hora */}
+                  <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-2xl p-3 flex flex-col justify-between gap-1.5">
+                    <label
+                      htmlFor="home-voice-hours"
+                      className="text-xs font-extrabold uppercase tracking-wide text-[#4A1942] inline-flex items-center gap-1"
+                    >
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      Horas
+                    </label>
+                    <select
+                      id="home-voice-hours"
+                      value={selectedHours}
+                      onChange={(e) => setSelectedHours(e.target.value)}
+                      disabled={Boolean(voiceBusy)}
+                      className="w-full min-h-[46px] px-2.5 rounded-xl border-2 border-[#DFD6CC] bg-white text-sm font-extrabold text-stone-900 focus:border-[#4A1942] focus:outline-none cursor-pointer disabled:opacity-60"
+                    >
+                      <option value="">Auto</option>
+                      {HALF_HOUR_OPTIONS.map((h) => (
+                        <option key={h} value={String(h)}>
+                          {formatHalfHourOption(h)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {hasVoiceHints && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#FEF9E7] border border-[#E5C158] text-xs font-bold text-stone-800">
+                    <span>
+                      Refuerzo activo:{" "}
+                      <strong className="text-[#4A1942]">
+                        {[
+                          selectedLabor || null,
+                          selectedFarm ? selectedFarm.name : null,
+                          selectedHours ? formatHalfHourOption(Number(selectedHours)) : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </strong>{" "}
+                      (prevalecerá si el audio no se entiende bien).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedLabor("");
+                        setSelectedFarmKey("");
+                        setSelectedHours("");
+                      }}
+                      className="font-black text-[#4A1942] hover:underline cursor-pointer shrink-0"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                )}
 
                 <input
                   ref={audioFileInputRef}

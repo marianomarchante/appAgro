@@ -454,6 +454,47 @@ export interface WeatherForecastResponse {
   daily: WeatherDayPoint[];
 }
 
+export interface RainfallMonthPoint {
+  month: number;
+  label: string;
+  mm: number;
+  rainy_days: number;
+}
+
+export interface RainfallYearSummary {
+  year: number;
+  is_partial: boolean;
+  total_mm: number;
+  rainy_days: number;
+  heavy_rain_days: number;
+  max_day_mm: number;
+  max_day_date: string | null;
+  diff_vs_avg_pct: number;
+  monthly: RainfallMonthPoint[];
+}
+
+export interface RainfallMonthAverage {
+  month: number;
+  label: string;
+  avg_mm: number;
+}
+
+export interface ParcelRainfallResponse {
+  source: string;
+  latitude: number;
+  longitude: number;
+  elevation_m: number;
+  location_label: string;
+  location_source: string;
+  parcel_id?: number;
+  parcel_name?: string;
+  cached: boolean;
+  available_years: number[];
+  average_annual_mm: number;
+  years: RainfallYearSummary[];
+  monthly_average: RainfallMonthAverage[];
+}
+
 // ==============================================================================
 // ESTUDIO DE RENTABILIDAD DE CULTIVOS POR PARCELA
 // ==============================================================================

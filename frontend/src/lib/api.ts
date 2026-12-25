@@ -22,6 +22,7 @@ import type {
   MarketProductMeta,
   Parcel,
   ParcelAgroProfileResponse,
+  ParcelRainfallResponse,
   SigpacMunicipality,
   SigpacProvince,
   SigpacRecinto,
@@ -324,9 +325,26 @@ export const api = {
       body: JSON.stringify({ text }),
     }),
 
-  ingestAudio: (file: File | Blob, filename = "nota_voz.webm") => {
+  ingestAudio: (
+    file: File | Blob,
+    filename = "nota_voz.webm",
+    hints?: {
+      labor?: string | null;
+      parcel_id?: number | null;
+      parcel_name?: string | null;
+      hours?: number | null;
+    }
+  ) => {
     const fd = new FormData();
     fd.append("file", file, filename);
+    if (hints?.labor) fd.append("labor", hints.labor);
+    if (hints?.parcel_id !== undefined && hints?.parcel_id !== null) {
+      fd.append("parcel_id", String(hints.parcel_id));
+    }
+    if (hints?.parcel_name) fd.append("parcel_name", hints.parcel_name);
+    if (hints?.hours !== undefined && hints?.hours !== null && hints.hours > 0) {
+      fd.append("hours", String(hints.hours));
+    }
     return request<IngestResponse>("/api/ingest/audio", { method: "POST", body: fd });
   },
 
@@ -441,10 +459,14 @@ export const api = {
       `/api/sigpac/point?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`
     ),
 
-  // Previsión meteorológica agrícola por parcela (Open-Meteo)
+  // Previsión meteorológica agrícola e histórico de lluvias por parcela (Open-Meteo)
   weatherForParcel: (parcelId: number) =>
     request<WeatherForecastResponse>(`/api/weather/parcel/${parcelId}`),
   weatherForFarm: () => request<WeatherForecastResponse>("/api/weather/farm"),
+  rainfallForParcel: (parcelId: number, years = 10) =>
+    request<ParcelRainfallResponse>(`/api/weather/parcel/${parcelId}/rainfall?years=${years}`),
+  rainfallForFarm: (years = 10) =>
+    request<ParcelRainfallResponse>(`/api/weather/farm/rainfall?years=${years}`),
 
   // Estudio de rentabilidad de cultivos por parcela (Clima + Suelo + Medios)
   cropStudyCatalog: () =>

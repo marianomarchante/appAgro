@@ -15,6 +15,7 @@ import io
 import json
 import logging
 import re
+import unicodedata
 from datetime import date
 from typing import Any
 
@@ -305,12 +306,255 @@ def extract_from_text(text: str, parcels: list[dict[str, Any]]) -> tuple[Extract
         )
 
 
+VOICE_LABOR_HINTS: dict[str, dict[str, Any]] = {
+    "arado": {
+        "label": "Arado",
+        "category": "maquinaria",
+        "allowed_categories": {"maquinaria", "mano_de_obra", "gasoil"},
+        "allow_income": False,
+        "keywords": ["arad", "arar", "labr", "cultivador", "vertedera", "chisel", "grada", "pase"],
+    },
+    "tratamiento": {
+        "label": "Tratamiento",
+        "category": "fitosanitarios",
+        "allowed_categories": {"fitosanitarios", "mano_de_obra"},
+        "allow_income": False,
+        "keywords": [
+            "tratamient",
+            "sulfat",
+            "fitosanit",
+            "cobre",
+            "azufre",
+            "herbicid",
+            "fungicid",
+            "insecticid",
+            "curar",
+            "aplicac",
+            "fumig",
+        ],
+    },
+    "poda": {
+        "label": "Poda",
+        "category": "mano_de_obra",
+        "allowed_categories": {"mano_de_obra", "maquinaria"},
+        "allow_income": False,
+        "keywords": ["poda", "podar", "podad", "tijera", "despunt", "aclar"],
+    },
+    "sarmentar": {
+        "label": "Sarmentar",
+        "category": "mano_de_obra",
+        "allowed_categories": {"mano_de_obra", "maquinaria"},
+        "allow_income": False,
+        "keywords": ["sarment", "sarmient", "ramon", "restos de poda"],
+    },
+    "recolectar": {
+        "label": "Recolectar",
+        "category": "mano_de_obra",
+        "allowed_categories": {"mano_de_obra", "maquinaria", "venta_cosecha"},
+        "allow_income": True,
+        "keywords": ["recolect", "recog", "cosech", "vendimi", "vareo", "recolec"],
+    },
+}
+
+
+def _normalize_match_text(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", (text or "").lower())
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def _resolve_labor_hint_meta(labor_raw: str | None) -> dict[str, Any] | None:
+    clean = (labor_raw or "").strip()
+    if not clean:
+        return None
+    norm = _normalize_match_text(clean)
+    if norm in VOICE_LABOR_HINTS:
+        return VOICE_LABOR_HINTS[norm]
+    return {
+        "label": clean,
+        "category": "mano_de_obra",
+        "allowed_categories": {"mano_de_obra", "maquinaria", "fitosanitarios", "abono", "agua", "semillas"},
+        "allow_income": False,
+        "keywords": [norm],
+    }
+
+
+def _format_hours_es(hours: float) -> str:
+    rounded = round(float(hours), 2)
+    if rounded.is_integer():
+        return f"{int(rounded)} h"
+    return f"{rounded:g}".replace(".", ",") + " h"
+
+
+def _build_voice_hints_prompt_block(hints: dict[str, Any] | None) -> str:
+    if not hints:
+        return ""
+    lines: list[str] = []
+    labor = (hints.get("labor") or "").strip()
+    parcel_name = (hints.get("parcel_name") or "").strip()
+    hours = hints.get("hours")
+    if labor:
+        lines.append(f"- Labor seleccionada: {labor}")
+    if parcel_name:
+        lines.append(f"- Finca / parcela seleccionada: {parcel_name}")
+    if hours is not None and float(hours) > 0:
+        lines.append(f"- Duración seleccionada: {_format_hours_es(float(hours))}")
+    if not lines:
+        return ""
+    return (
+        "\n\nDATOS SELECCIONADOS POR EL AGRICULTOR EN LOS DESPLEGABLES (CONTEXTO PRIORITARIO Y FIABLE):\n"
+        + "\n".join(lines)
+        + "\nUsa estos datos para interpretar correctamente el audio y evitar confusiones fonéticas "
+        "(por ejemplo, si seleccionó 'Arado', interpreta referencias a 'arar'/'arado' correctamente). "
+        "Respeta siempre la labor, la finca y las horas seleccionadas, y añade cualquier detalle extra "
+        "que diga en voz (importe en euros, producto, personas, fecha u observaciones)."
+    )
+
+
+def build_batch_from_voice_hints(hints: dict[str, Any]) -> ExtractedBatchAI:
+    """Construye un apunte determinista usando las opciones elegidas en los desplegables."""
+    labor_meta = _resolve_labor_hint_meta(hints.get("labor"))
+    parcel_name = (hints.get("parcel_name") or "").strip()
+    raw_hours = hints.get("hours")
+    hours_val = round(float(raw_hours), 2) if raw_hours is not None and float(raw_hours) > 0 else 0.0
+
+    label = labor_meta["label"] if labor_meta else "Labor agrícola"
+    concept = f"{label} en {parcel_name}" if parcel_name else label
+    category = labor_meta["category"] if labor_meta else "mano_de_obra"
+
+    summary_parts = [concept]
+    if hours_val > 0:
+        summary_parts.append(f"({_format_hours_es(hours_val)})")
+    summary = "Apuntado: " + " ".join(summary_parts) + ". Revisa y confirma en Contar."
+
+    note = (
+        "Apunte creado con tus opciones seleccionadas en pantalla. "
+        "Puedes añadir importe en euros o cualquier detalle antes de confirmar."
+    )
+    return ExtractedBatchAI(
+        movimientos=[
+            ExtractedMovementAI(
+                fecha=date.today().isoformat(),
+                concepto=concept[:120],
+                tipo="gasto",
+                categoria=category,  # type: ignore[arg-type]
+                importe=0.0,
+                parcela_o_cultivo=parcel_name,
+                es_estimado=False,
+                horas_trabajo=hours_val,
+                confianza=0.92,
+                nota_para_agricultor=note,
+            )
+        ],
+        resumen_corto=summary,
+    )
+
+
+def apply_voice_hints_override(
+    batch: ExtractedBatchAI,
+    hints: dict[str, Any] | None,
+) -> ExtractedBatchAI:
+    """
+    Aplica la prevalencia determinista de los desplegables (labor, finca, horas)
+    sobre la extracción del audio cuando el usuario ha preseleccionado opciones.
+    """
+    if not hints:
+        return batch
+
+    labor_meta = _resolve_labor_hint_meta(hints.get("labor"))
+    parcel_name = (hints.get("parcel_name") or "").strip()
+    raw_hours = hints.get("hours")
+    hours_val = round(float(raw_hours), 2) if raw_hours is not None and float(raw_hours) > 0 else None
+
+    if not labor_meta and not parcel_name and hours_val is None:
+        return batch
+
+    if not batch.movimientos:
+        return build_batch_from_voice_hints(hints)
+
+    overridden_any = False
+    updated_movements: list[ExtractedMovementAI] = []
+
+    for m in batch.movimientos:
+        concept = (m.concepto or "").strip()
+        concept_norm = _normalize_match_text(concept)
+        tx_type = m.tipo
+        category = m.categoria
+        parcel_out = m.parcela_o_cultivo
+        hours_out = m.horas_trabajo
+        note = (m.nota_para_agricultor or "").strip()
+        confidence = m.confianza
+
+        # 1. La finca seleccionada en el desplegable siempre prevalece
+        if parcel_name:
+            if _normalize_match_text(parcel_out) != _normalize_match_text(parcel_name):
+                overridden_any = True
+            parcel_out = parcel_name
+            note = re.sub(r"¿?Para qué parcela es\??", "", note, flags=re.IGNORECASE).strip()
+
+        # 2. Las horas seleccionadas en el desplegable siempre prevalecen
+        if hours_val is not None:
+            if abs((hours_out or 0.0) - hours_val) > 0.01:
+                overridden_any = True
+            hours_out = hours_val
+
+        # 3. La labor seleccionada prevalece si el audio se interpretó mal o de forma incoherente
+        if labor_meta:
+            label = labor_meta["label"]
+            matches_labor = any(kw in concept_norm for kw in labor_meta["keywords"])
+            if not matches_labor:
+                overridden_any = True
+                concept = f"{label} en {parcel_name}" if parcel_name else label
+                if not note:
+                    note = f"Se ha aplicado la labor seleccionada ({label}). Revisa si quieres ajustar importe o notas."
+                confidence = max(confidence, 0.88)
+            elif parcel_name and _normalize_match_text(parcel_name) not in concept_norm:
+                concept = f"{concept} ({parcel_name})"
+
+            if tx_type == "ingreso" and not labor_meta["allow_income"]:
+                tx_type = "gasto"
+                overridden_any = True
+
+            if tx_type == "ingreso" and labor_meta["allow_income"]:
+                category = "venta_cosecha"
+            elif category not in labor_meta["allowed_categories"]:
+                category = labor_meta["category"]  # type: ignore[assignment]
+                overridden_any = True
+
+        updated_movements.append(
+            ExtractedMovementAI(
+                fecha=m.fecha,
+                concepto=concept[:240] or (labor_meta["label"] if labor_meta else "Movimiento agrícola"),
+                tipo=tx_type,
+                categoria=category,
+                importe=m.importe,
+                parcela_o_cultivo=parcel_out,
+                es_estimado=m.es_estimado,
+                horas_trabajo=hours_out,
+                confianza=confidence,
+                nota_para_agricultor=note,
+            )
+        )
+
+    summary = (batch.resumen_corto or "").strip()
+    if overridden_any or not summary:
+        first = updated_movements[0]
+        parts = [first.concepto]
+        if first.horas_trabajo and first.horas_trabajo > 0:
+            parts.append(f"({_format_hours_es(first.horas_trabajo)})")
+        if first.importe and first.importe > 0:
+            parts.append(f"· {first.importe:g} €")
+        summary = "Apuntado: " + " ".join(parts) + "."
+
+    return ExtractedBatchAI(movimientos=updated_movements, resumen_corto=summary)
+
+
 def extract_from_media(
     file_bytes: bytes,
     mime_type: str,
     filename: str,
     media_kind: str,
     parcels: list[dict[str, Any]],
+    hints: dict[str, Any] | None = None,
 ) -> tuple[ExtractedBatchAI, str, str, str | None]:
     settings = get_settings()
     if not settings.has_valid_gemini_key:
@@ -324,11 +568,13 @@ def extract_from_media(
         if media_kind == "audio"
         else "Lee esta foto o PDF de factura/ticket agrícola y extrae el movimiento principal (o varios si son conceptos distintos)."
     )
+    hints_block = _build_voice_hints_prompt_block(hints) if media_kind == "audio" else ""
     prompt = (
         f"{instruction}\n"
         f"Nombre del archivo: {filename}\n"
         f"Fecha de hoy: {date.today().isoformat()}\n"
         f"{_build_parcel_context(parcels)}"
+        f"{hints_block}"
     )
     cfg = types.GenerateContentConfig(
         system_instruction=EXTRACTION_SYSTEM_PROMPT,

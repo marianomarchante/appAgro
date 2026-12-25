@@ -4,7 +4,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session, joinedload
 
@@ -97,6 +97,7 @@ from app.services.weather_service import (
     compute_geojson_centroid,
     geocode_municipality,
     get_agricultural_forecast,
+    get_parcel_rainfall_history,
 )
 from app.services.agro_environment import (
     SOIL_TEXTURE_LABELS,
@@ -271,14 +272,16 @@ def _persist_extracted_batch(
     file_path: str | None = None,
     original_filename: str | None = None,
     raw_input: str | None = None,
+    forced_parcel_id: int | None = None,
+    allow_zero_amount: bool = False,
 ) -> list[TransactionOut]:
     created: list[Transaction] = []
     for item in batch.movimientos:
         amount = abs(float(item.importe))
         hours = abs(float(item.horas_trabajo)) if item.horas_trabajo and item.horas_trabajo > 0 else None
-        if amount <= 0 and not hours:
+        if amount <= 0 and not hours and not allow_zero_amount:
             continue
-        parcel_id = _match_parcel_id(item.parcela_o_cultivo, parcels)
+        parcel_id = forced_parcel_id if forced_parcel_id is not None else _match_parcel_id(item.parcela_o_cultivo, parcels)
         tx = Transaction(
             company_id=company_id,
             tx_date=_parse_iso_date(item.fecha),
@@ -1099,6 +1102,10 @@ def ingest_text(
 @router.post("/ingest/audio", response_model=IngestResponse)
 async def ingest_audio(
     file: UploadFile = File(...),
+    labor: str | None = Form(default=None),
+    parcel_id: int | None = Form(default=None),
+    parcel_name: str | None = Form(default=None),
+    hours: float | None = Form(default=None),
     company: Company = Depends(get_active_company),
     db: Session = Depends(get_db),
 ) -> IngestResponse:
@@ -1114,15 +1121,51 @@ async def ingest_audio(
         {"id": p.id, "name": p.name, "crop_type": p.crop_type, "hectares": p.hectares, "irrigation_type": p.irrigation_type}
         for p in parcels
     ]
+
+    # Validar y normalizar refuerzos opcionales elegidos en los desplegables de Inicio
+    clean_labor = (labor or "").strip()[:60] or None
+    resolved_parcel_id: int | None = None
+    resolved_parcel_name: str | None = (parcel_name or "").strip()[:120] or None
+    if parcel_id is not None:
+        matched_parcel = next((p for p in parcels if p.id == parcel_id), None)
+        if matched_parcel is not None:
+            resolved_parcel_id = matched_parcel.id
+            resolved_parcel_name = resolved_parcel_name or matched_parcel.name
+    if resolved_parcel_id is None and resolved_parcel_name:
+        resolved_parcel_id = _match_parcel_id(resolved_parcel_name, parcels)
+
+    resolved_hours: float | None = None
+    if hours is not None and hours > 0:
+        resolved_hours = round(min(float(hours), 500.0), 2)
+
+    hints: dict[str, Any] = {
+        "labor": clean_labor,
+        "parcel_name": resolved_parcel_name,
+        "hours": resolved_hours,
+    }
+    has_hints = any(v is not None for v in hints.values())
+
     try:
         batch, ai_mode, model_used, warning = ai_service.extract_from_media(
-            content, mime, orig_name, "audio", parcel_dicts
+            content, mime, orig_name, "audio", parcel_dicts, hints=hints if has_hints else None
         )
+        if has_hints:
+            batch = ai_service.apply_voice_hints_override(batch, hints)
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        if has_hints:
+            batch = ai_service.build_batch_from_voice_hints(hints)
+            ai_mode, model_used = "fallback", "voice-hints-fallback"
+            warning = "No se pudo transcribir el audio con IA; se han aplicado las opciones elegidas en los desplegables."
+        else:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("Error procesando nota de voz con Gemini")
-        raise HTTPException(status_code=502, detail=f"No se pudo transcribir la nota de voz: {exc}") from exc
+        if has_hints:
+            batch = ai_service.build_batch_from_voice_hints(hints)
+            ai_mode, model_used = "fallback", "voice-hints-fallback"
+            warning = "No se pudo interpretar bien el audio; han prevalecido las opciones elegidas en los desplegables."
+        else:
+            raise HTTPException(status_code=502, detail=f"No se pudo transcribir la nota de voz: {exc}") from exc
 
     txs = _persist_extracted_batch(
         db=db,
@@ -1132,6 +1175,8 @@ async def ingest_audio(
         source="audio",
         file_path=rel_path,
         original_filename=orig_name,
+        forced_parcel_id=resolved_parcel_id,
+        allow_zero_amount=has_hints,
     )
     return IngestResponse(
         ai_mode=ai_mode,  # type: ignore[arg-type]
@@ -1719,12 +1764,9 @@ def _resolve_company_fallback_coords(
     return 39.239, -3.421, company.municipality or "Villarta de San Juan (referencia)", "default"
 
 
-@router.get("/weather/parcel/{parcel_id}")
-def weather_for_parcel(
-    parcel_id: int,
-    company: Company = Depends(get_active_company),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
+def _resolve_parcel_coords(
+    db: Session, company: Company, parcel_id: int
+) -> tuple[Parcel, float, float, str, str]:
     parcel = (
         db.query(Parcel)
         .filter(Parcel.id == parcel_id, Parcel.company_id == company.id)
@@ -1741,6 +1783,16 @@ def weather_for_parcel(
     else:
         lat, lon, fallback_label, loc_source = _resolve_company_fallback_coords(db, company)
         loc_label = f"{parcel.name} · {fallback_label}"
+    return parcel, lat, lon, loc_label, loc_source
+
+
+@router.get("/weather/parcel/{parcel_id}")
+def weather_for_parcel(
+    parcel_id: int,
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    parcel, lat, lon, loc_label, loc_source = _resolve_parcel_coords(db, company, parcel_id)
 
     try:
         forecast = get_agricultural_forecast(lat, lon, loc_label, loc_source)
@@ -1750,6 +1802,26 @@ def weather_for_parcel(
         raise HTTPException(
             status_code=502,
             detail="No se pudo obtener la previsión del tiempo en este momento.",
+        ) from exc
+
+
+@router.get("/weather/parcel/{parcel_id}/rainfall")
+def rainfall_for_parcel(
+    parcel_id: int,
+    years: int = Query(default=10, ge=2, le=20),
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    parcel, lat, lon, loc_label, loc_source = _resolve_parcel_coords(db, company, parcel_id)
+
+    try:
+        history = get_parcel_rainfall_history(lat, lon, loc_label, loc_source, years_back=years)
+        return {**history, "parcel_id": parcel.id, "parcel_name": parcel.name}
+    except Exception as exc:
+        logger.warning("Error consultando histórico de lluvias para parcela %s: %s", parcel_id, exc)
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo obtener el histórico de precipitaciones en este momento.",
         ) from exc
 
 
@@ -1766,6 +1838,23 @@ def weather_for_farm(
         raise HTTPException(
             status_code=502,
             detail="No se pudo obtener la previsión del tiempo en este momento.",
+        ) from exc
+
+
+@router.get("/weather/farm/rainfall")
+def rainfall_for_farm(
+    years: int = Query(default=10, ge=2, le=20),
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    lat, lon, loc_label, loc_source = _resolve_company_fallback_coords(db, company)
+    try:
+        return get_parcel_rainfall_history(lat, lon, loc_label, loc_source, years_back=years)
+    except Exception as exc:
+        logger.warning("Error consultando histórico de lluvias para empresa %s: %s", company.id, exc)
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo obtener el histórico de precipitaciones en este momento.",
         ) from exc
 
 
