@@ -360,8 +360,8 @@ export default function InicioPage() {
       });
 
       const summaryText = validHours
-        ? `Guardado directamente: ${concept} (${formatHalfHourOption(validHours)}).`
-        : `Guardado directamente: ${concept}.`;
+        ? `Guardado en tu explotación y Cuaderno Digital: ${concept} (${formatHalfHourOption(validHours)}).`
+        : `Guardado en tu explotación y Cuaderno Digital: ${concept}.`;
 
       setVoiceFeedback({ type: "success", text: summaryText, confirmed: true });
       setSelectedLabor("");

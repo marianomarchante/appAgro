@@ -21,6 +21,7 @@ import type {
   MarketPriceResponse,
   MarketProductMeta,
   Parcel,
+  ParcelActivitiesResponse,
   ParcelAgroProfileResponse,
   ParcelRainfallResponse,
   PlannedTask,
@@ -262,6 +263,17 @@ export const api = {
       }
     ),
   deleteParcel: (id: number) => request<void>(`/api/parcels/${id}`, { method: "DELETE" }),
+  parcelActivities: (params: { parcel_ids?: number[]; parcel_group?: string }) => {
+    const sp = new URLSearchParams();
+    if (params.parcel_ids && params.parcel_ids.length > 0) {
+      sp.set("parcel_ids", params.parcel_ids.join(","));
+    }
+    if (params.parcel_group) {
+      sp.set("parcel_group", params.parcel_group);
+    }
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return request<ParcelActivitiesResponse>(`/api/parcels/activities${qs}`);
+  },
 
   // Movimientos y trazabilidad
   listTransactions: (params?: {
@@ -597,6 +609,7 @@ export const api = {
     parcel_group?: string;
     include_global?: boolean;
     task_kind?: string;
+    source_filter?: string;
   }) => {
     const sp = new URLSearchParams();
     if (params?.year) sp.set("year", String(params.year));
@@ -606,6 +619,9 @@ export const api = {
     }
     if (params?.task_kind && params.task_kind !== "todos") {
       sp.set("task_kind", params.task_kind);
+    }
+    if (params?.source_filter && params.source_filter !== "todos") {
+      sp.set("source_filter", params.source_filter);
     }
     const qs = sp.toString() ? `?${sp.toString()}` : "";
     return request<PlanningOverviewResponse>(`/api/planning${qs}`);

@@ -19,18 +19,22 @@ import {
   Settings2,
   Sprout,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import type {
   FarmOverviewResponse,
   FarmProfile,
+  ParcelActivitiesSummary,
   ParcelOverview,
+  PlannedTask,
   SigpacRecinto,
   Transaction,
 } from "@/types/agro";
 import { formatEuro, formatNumber } from "@/lib/format";
 import { TraceabilityDrawer } from "@/components/TraceabilityDrawer";
+import { ParcelActivitiesDrawer } from "@/components/ParcelActivitiesDrawer";
 import { SigpacMap } from "@/components/SigpacMap";
 import { SigpacImportPanel } from "@/components/SigpacImportPanel";
 import { ParcelWeatherCard } from "@/components/ParcelWeatherCard";
@@ -87,12 +91,20 @@ export default function TuExplotacionPage() {
   const [sigpacPointLoading, setSigpacPointLoading] = useState(false);
   const [sigpacPointError, setSigpacPointError] = useState<string | null>(null);
 
-  // Trazabilidad
+  // Trazabilidad (cuentas)
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTitle, setDrawerTitle] = useState("");
   const [drawerSubtitle, setDrawerSubtitle] = useState("");
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerTxs, setDrawerTxs] = useState<Transaction[]>([]);
+
+  // Labores y tratamientos por parcela (Cuaderno + Planing)
+  const [activitiesDrawerOpen, setActivitiesDrawerOpen] = useState(false);
+  const [activitiesTitle, setActivitiesTitle] = useState("");
+  const [activitiesSubtitle, setActivitiesSubtitle] = useState("");
+  const [activitiesLoading, setActivitiesLoading] = useState(false);
+  const [activitiesItems, setActivitiesItems] = useState<PlannedTask[]>([]);
+  const [activitiesSummary, setActivitiesSummary] = useState<ParcelActivitiesSummary | null>(null);
 
   // Nueva parcela
   const [showParcelForm, setShowParcelForm] = useState(false);
@@ -209,6 +221,51 @@ export default function TuExplotacionPage() {
       `${groupName} (${parcelsInGroup.length} parcelas agrupadas)`,
       `${formatNumber(totalHa, 2)} ha totales`,
       allIds
+    );
+  }
+
+  async function openParcelActivitiesDrawer(
+    title: string,
+    subtitle: string,
+    parcelIds: number[],
+    parcelGroup?: string
+  ) {
+    setActivitiesTitle(title);
+    setActivitiesSubtitle(subtitle);
+    setActivitiesDrawerOpen(true);
+    setActivitiesLoading(true);
+    try {
+      const res = await api.parcelActivities({
+        parcel_ids: parcelIds,
+        parcel_group: parcelGroup,
+      });
+      setActivitiesItems(res.items);
+      setActivitiesSummary(res.summary);
+    } catch {
+      setActivitiesItems([]);
+      setActivitiesSummary(null);
+    } finally {
+      setActivitiesLoading(false);
+    }
+  }
+
+  function handleOpenParcelActivities(p: ParcelOverview) {
+    void openParcelActivitiesDrawer(
+      p.name,
+      `${p.crop_type} · ${formatNumber(p.hectares, 2)} ha${p.sigpac_ref ? ` · SIGPAC ${p.sigpac_ref}` : ""}`,
+      [p.parcel_id],
+      p.name
+    );
+  }
+
+  function handleOpenGroupActivities(groupName: string, parcelsInGroup: ParcelOverview[]) {
+    const totalHa = parcelsInGroup.reduce((acc, item) => acc + item.hectares, 0);
+    const ids = parcelsInGroup.map((item) => item.parcel_id);
+    void openParcelActivitiesDrawer(
+      `${groupName} (${parcelsInGroup.length} parcelas agrupadas)`,
+      `${formatNumber(totalHa, 2)} ha totales`,
+      ids,
+      groupName
     );
   }
 
@@ -739,6 +796,8 @@ export default function TuExplotacionPage() {
           onSelectParcelGroup={(grp) => handleSelectGroupInMap(grp, false)}
           onOpenParcelAccounts={handleOpenParcelAccounts}
           onOpenGroupAccounts={handleOpenGroupAccounts}
+          onOpenParcelActivities={handleOpenParcelActivities}
+          onOpenGroupActivities={handleOpenGroupActivities}
           onRenameParcel={openRenameSingle}
           onRenameGroup={openRenameGroup}
           onDeleteParcel={requestDeleteParcel}
@@ -933,6 +992,18 @@ export default function TuExplotacionPage() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            handleOpenParcelActivities(p);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-[#1E6B43] hover:text-white border border-emerald-400 text-[#1E6B43] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          title={`Ver labores y tratamientos de ${p.name}`}
+                        >
+                          <Wrench className="w-3.5 h-3.5" />
+                          Labores y trat.
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
                             openRenameSingle(p);
                           }}
                           className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#DFD6CC] text-stone-800 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
@@ -1060,6 +1131,18 @@ export default function TuExplotacionPage() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          handleOpenGroupActivities(grp.name, grp.parcels);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-[#1E6B43] hover:text-white border border-emerald-400 text-[#1E6B43] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        title={`Ver labores y tratamientos de ${grp.name}`}
+                      >
+                        <Wrench className="w-3.5 h-3.5" />
+                        Labores y trat.
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
                           openRenameGroup(grp.name, grp.parcels);
                         }}
                         className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#DFD6CC] text-stone-800 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
@@ -1108,6 +1191,14 @@ export default function TuExplotacionPage() {
                               className="px-2 py-1 rounded-lg bg-white border border-[#DFD6CC] hover:border-[#4A1942] text-stone-800 font-extrabold cursor-pointer"
                             >
                               Ver en mapa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenParcelActivities(sub)}
+                              className="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-400 hover:bg-[#1E6B43] hover:text-white text-[#1E6B43] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Wrench className="w-3 h-3" />
+                              Labores y trat.
                             </button>
                             <button
                               type="button"
@@ -1205,6 +1296,18 @@ export default function TuExplotacionPage() {
                         className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold cursor-pointer transition-colors"
                       >
                         Ver cuentas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenParcelActivities(p);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-[#1E6B43] hover:text-white border border-emerald-400 text-[#1E6B43] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        title={`Ver labores y tratamientos de ${p.name}`}
+                      >
+                        <Wrench className="w-3.5 h-3.5" />
+                        Labores y trat.
                       </button>
                       <button
                         type="button"
@@ -1734,6 +1837,16 @@ export default function TuExplotacionPage() {
         transactions={drawerTxs}
         onClose={() => setDrawerOpen(false)}
         onDelete={handleDeleteFromDrawer}
+      />
+
+      <ParcelActivitiesDrawer
+        open={activitiesDrawerOpen}
+        title={activitiesTitle}
+        subtitle={activitiesSubtitle}
+        loading={activitiesLoading}
+        items={activitiesItems}
+        summary={activitiesSummary}
+        onClose={() => setActivitiesDrawerOpen(false)}
       />
     </div>
   );

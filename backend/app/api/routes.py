@@ -109,8 +109,14 @@ from app.services.help_audio_service import (
     list_help_sections,
 )
 from app.services.planning_service import (
+    build_cue_entry_payload_from_transaction,
+    build_parcel_activities_summary,
     build_planning_summary,
+    cue_entry_to_planning_item,
+    should_include_transaction_in_planning,
+    should_sync_transaction_to_cue,
     suggest_seasonal_tasks_for_crop,
+    transaction_to_planning_item,
 )
 from app.services.agro_environment import (
     SOIL_TEXTURE_LABELS,
@@ -861,6 +867,105 @@ def reset_demo_data(
 # ==============================================================================
 
 
+def _sync_transaction_to_cue_if_applicable(db: Session, tx: Transaction) -> CueEntry | None:
+    """
+    Si una transacción confirmada corresponde a una labor, tratamiento, abonado,
+    riego o cosecha, garantiza su incorporación automática (sin duplicados) en el
+    Cuaderno Digital de Explotación (CUE).
+    """
+    if tx.status != "confirmado":
+        return None
+
+    parcel: Parcel | None = None
+    if tx.parcel_id is not None:
+        parcel = (
+            db.query(Parcel)
+            .filter(Parcel.id == tx.parcel_id, Parcel.company_id == tx.company_id)
+            .first()
+        )
+
+    existing = (
+        db.query(CueEntry)
+        .filter(
+            CueEntry.company_id == tx.company_id,
+            CueEntry.linked_transaction_id == tx.id,
+        )
+        .first()
+    )
+    if existing is not None:
+        existing.entry_date = tx.tx_date
+        existing.parcel_id = parcel.id if parcel else tx.parcel_id
+        if parcel:
+            existing.sigpac_ref = existing.sigpac_ref or parcel.sigpac_ref
+            existing.crop_name = existing.crop_name or parcel.crop_type
+            existing.treated_area_ha = existing.treated_area_ha or parcel.hectares
+        existing.cost_eur = round(float(tx.amount), 2) if tx.amount and tx.amount > 0 else None
+        return existing
+
+    tx_dict = {
+        "id": tx.id,
+        "tx_date": tx.tx_date,
+        "concept": tx.concept,
+        "tx_type": tx.tx_type,
+        "category": tx.category,
+        "amount": tx.amount,
+        "parcel_id": tx.parcel_id,
+        "status": tx.status,
+        "source": tx.source,
+        "labor_hours": tx.labor_hours,
+        "ai_notes": tx.ai_notes,
+    }
+    if not should_sync_transaction_to_cue(tx_dict):
+        return None
+
+    parcel_dict = (
+        {
+            "id": parcel.id,
+            "name": parcel.name,
+            "crop_type": parcel.crop_type,
+            "hectares": parcel.hectares,
+            "sigpac_ref": parcel.sigpac_ref,
+        }
+        if parcel
+        else None
+    )
+    cue_fields = build_cue_entry_payload_from_transaction(tx_dict, parcel_dict)
+
+    applicator_id: int | None = None
+    equipment_id: int | None = None
+    if cue_fields["entry_type"] == "fitosanitario":
+        default_app = (
+            db.query(CueApplicator)
+            .filter(
+                CueApplicator.company_id == tx.company_id,
+                CueApplicator.is_default.is_(True),
+            )
+            .first()
+        )
+        if default_app:
+            applicator_id = default_app.id
+        default_eq = (
+            db.query(CueEquipment)
+            .filter(
+                CueEquipment.company_id == tx.company_id,
+                CueEquipment.is_default.is_(True),
+            )
+            .first()
+        )
+        if default_eq:
+            equipment_id = default_eq.id
+
+    entry = CueEntry(
+        company_id=tx.company_id,
+        applicator_id=applicator_id,
+        equipment_id=equipment_id,
+        **cue_fields,
+    )
+    db.add(entry)
+    db.flush()
+    return entry
+
+
 @router.get("/parcels", response_model=list[ParcelOut])
 def list_parcels(
     company: Company = Depends(get_active_company), db: Session = Depends(get_db)
@@ -871,6 +976,172 @@ def list_parcels(
         .order_by(Parcel.name.asc())
         .all()
     )
+
+
+@router.get("/parcels/activities")
+def get_parcel_activities(
+    parcel_ids: str | None = Query(default=None, description="IDs de parcela separados por coma"),
+    parcel_group: str | None = Query(default=None, max_length=140),
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Devuelve todas las labores, tratamientos, abonados, riegos y cosechas
+    (Cuaderno Digital CUE + registros confirmados/pendientes + Planing) de una
+    parcela o grupo de parcelas, ordenados de más reciente a más antiguo.
+    """
+    parsed_ids = [
+        int(x.strip()) for x in (parcel_ids or "").split(",") if x.strip().isdigit()
+    ]
+    clean_group = (parcel_group or "").strip()
+
+    company_parcels_q = db.query(Parcel).filter(Parcel.company_id == company.id)
+    if parsed_ids:
+        matched_parcels = company_parcels_q.filter(Parcel.id.in_(parsed_ids)).all()
+    elif clean_group:
+        matched_parcels = company_parcels_q.filter(
+            func.lower(Parcel.name) == clean_group.lower()
+        ).all()
+    else:
+        matched_parcels = []
+
+    target_ids = {p.id for p in matched_parcels}
+    target_names_lower = {p.name.strip().lower() for p in matched_parcels if p.name}
+    if clean_group:
+        target_names_lower.add(clean_group.lower())
+
+    if not target_ids and not target_names_lower:
+        return {"items": [], "summary": build_parcel_activities_summary([])}
+
+    # 1. Anotaciones del Cuaderno Digital (CUE)
+    cue_rows: list[CueEntry] = []
+    if target_ids:
+        cue_rows = (
+            db.query(CueEntry)
+            .options(joinedload(CueEntry.parcel))
+            .filter(
+                CueEntry.company_id == company.id,
+                CueEntry.parcel_id.in_(target_ids),
+            )
+            .order_by(desc(CueEntry.entry_date), desc(CueEntry.id))
+            .all()
+        )
+
+    # 2. Registros / movimientos de la parcela
+    tx_rows: list[Transaction] = []
+    if target_ids:
+        tx_rows = (
+            db.query(Transaction)
+            .options(joinedload(Transaction.parcel))
+            .filter(
+                Transaction.company_id == company.id,
+                Transaction.parcel_id.in_(target_ids),
+            )
+            .order_by(desc(Transaction.tx_date), desc(Transaction.id))
+            .all()
+        )
+
+    # 3. Tareas programadas del Planing (por parcel_id o por nombre de grupo)
+    planned_all = (
+        db.query(PlannedTask)
+        .options(joinedload(PlannedTask.parcel))
+        .filter(PlannedTask.company_id == company.id)
+        .all()
+    )
+    planned_rows = [
+        r
+        for r in planned_all
+        if (r.parcel_id is not None and r.parcel_id in target_ids)
+        or (
+            (r.parcel_group_name or "").strip().lower() in target_names_lower
+            and bool((r.parcel_group_name or "").strip())
+        )
+    ]
+
+    tx_by_id = {tx.id: tx for tx in tx_rows}
+    linked_tx_ids = {
+        e.linked_transaction_id for e in cue_rows if e.linked_transaction_id is not None
+    }
+
+    items: list[dict[str, Any]] = []
+    for entry in cue_rows:
+        linked_tx = tx_by_id.get(entry.linked_transaction_id) if entry.linked_transaction_id else None
+        items.append(
+            cue_entry_to_planning_item(
+                {
+                    "id": entry.id,
+                    "entry_type": entry.entry_type,
+                    "entry_date": entry.entry_date,
+                    "recorded_at": entry.recorded_at,
+                    "parcel_id": entry.parcel_id,
+                    "parcel_name": entry.parcel.name if entry.parcel else None,
+                    "crop_name": entry.crop_name,
+                    "treated_area_ha": entry.treated_area_ha,
+                    "product_name": entry.product_name,
+                    "mapa_reg_number": entry.mapa_reg_number,
+                    "pest_target": entry.pest_target,
+                    "dose_value": entry.dose_value,
+                    "dose_unit": entry.dose_unit,
+                    "broth_volume_l_ha": entry.broth_volume_l_ha,
+                    "safety_days": entry.safety_days,
+                    "fertilizer_type": entry.fertilizer_type,
+                    "n_pct": entry.n_pct,
+                    "p_pct": entry.p_pct,
+                    "k_pct": entry.k_pct,
+                    "water_m3_ha": entry.water_m3_ha,
+                    "irrigation_system": entry.irrigation_system,
+                    "harvest_kg": entry.harvest_kg,
+                    "harvest_destination": entry.harvest_destination,
+                    "batch_lot": entry.batch_lot,
+                    "cost_eur": entry.cost_eur,
+                    "notes": entry.notes,
+                },
+                linked_labor_hours=linked_tx.labor_hours if linked_tx else None,
+            )
+        )
+
+    for tx in tx_rows:
+        if tx.id in linked_tx_ids:
+            continue
+        tx_payload = {
+            "id": tx.id,
+            "tx_date": tx.tx_date,
+            "concept": tx.concept,
+            "tx_type": tx.tx_type,
+            "category": tx.category,
+            "amount": tx.amount,
+            "parcel_id": tx.parcel_id,
+            "parcel_name": tx.parcel.name if tx.parcel else None,
+            "status": tx.status,
+            "source": tx.source,
+            "is_estimated": bool(tx.is_estimated),
+            "labor_hours": tx.labor_hours,
+            "ai_notes": tx.ai_notes,
+            "created_at": tx.created_at,
+        }
+        if not should_include_transaction_in_planning(tx_payload):
+            continue
+        items.append(transaction_to_planning_item(tx_payload))
+
+    for r in planned_rows:
+        items.append(_planned_task_to_dict(r))
+
+    # Orden más reciente primero (igual que las cuentas en TraceabilityDrawer)
+    items.sort(
+        key=lambda item: (
+            int(item["campaign_year"]),
+            int(item["month"]),
+            int(item["planned_day"]) if item["planned_day"] is not None else 0,
+            1 if item["source_type"] != "planing" else 0,
+            int(item["id"]),
+        ),
+        reverse=True,
+    )
+
+    return {
+        "items": items,
+        "summary": build_parcel_activities_summary(items),
+    }
 
 
 @router.post("/parcels", response_model=ParcelOut, status_code=status.HTTP_201_CREATED)
@@ -1026,6 +1297,8 @@ def create_transaction(
     _verify_parcel_belongs_to_company(db, payload.parcel_id, company.id)
     tx = Transaction(company_id=company.id, **payload.model_dump())
     db.add(tx)
+    db.flush()
+    _sync_transaction_to_cue_if_applicable(db, tx)
     db.commit()
     tx_full = (
         db.query(Transaction)
@@ -1056,6 +1329,8 @@ def update_transaction(
         _verify_parcel_belongs_to_company(db, updates["parcel_id"], company.id)
     for field, value in updates.items():
         setattr(tx, field, value)
+    db.flush()
+    _sync_transaction_to_cue_if_applicable(db, tx)
     db.commit()
     tx_full = (
         db.query(Transaction)
@@ -1088,6 +1363,8 @@ def confirm_transaction(
         for field, value in updates.items():
             setattr(tx, field, value)
     tx.status = "confirmado"
+    db.flush()
+    _sync_transaction_to_cue_if_applicable(db, tx)
     db.commit()
     tx_full = (
         db.query(Transaction)
@@ -2852,17 +3129,32 @@ def cue_export_csv(
 
 def _planned_task_to_dict(t: PlannedTask) -> dict[str, Any]:
     group_name = (t.parcel_group_name or (t.parcel.name if t.parcel else None) or "").strip() or None
+    entry_date_iso: str | None = None
+    if t.planned_day:
+        try:
+            entry_date_iso = date(t.campaign_year, t.month, t.planned_day).isoformat()
+        except ValueError:
+            entry_date_iso = None
     return {
         "id": t.id,
+        "uid": f"planing:{t.id}",
+        "source_type": "planing",
+        "source_label": "Planing",
+        "source_id": t.id,
+        "editable": True,
+        "pending_confirmation": False,
         "campaign_year": t.campaign_year,
         "month": t.month,
         "planned_day": t.planned_day,
+        "entry_date": entry_date_iso,
         "task_kind": t.task_kind,
         "title": t.title,
         "parcel_id": t.parcel_id,
         "parcel_group_name": group_name,
         "scope": "finca" if group_name else "todas",
         "estimated_hours": t.estimated_hours,
+        "amount_eur": None,
+        "tx_type": None,
         "product_or_detail": t.product_or_detail,
         "status": t.status,
         "completed_at": t.completed_at.isoformat() if t.completed_at else None,
@@ -2871,35 +3163,173 @@ def _planned_task_to_dict(t: PlannedTask) -> dict[str, Any]:
     }
 
 
+def _collect_planning_available_years(db: Session, company_id: int, target_year: int) -> list[int]:
+    cur_year = date.today().year
+    years: set[int] = {cur_year - 1, cur_year, cur_year + 1, cur_year + 2, target_year}
+
+    for (yr,) in (
+        db.query(PlannedTask.campaign_year)
+        .filter(PlannedTask.company_id == company_id)
+        .distinct()
+        .all()
+    ):
+        if yr is not None:
+            years.add(int(yr))
+
+    for (ed,) in (
+        db.query(CueEntry.entry_date)
+        .filter(CueEntry.company_id == company_id)
+        .distinct()
+        .all()
+    ):
+        if isinstance(ed, date):
+            years.add(ed.year)
+
+    for (td,) in (
+        db.query(Transaction.tx_date)
+        .filter(Transaction.company_id == company_id)
+        .distinct()
+        .all()
+    ):
+        if isinstance(td, date):
+            years.add(td.year)
+
+    return sorted(y for y in years if 2020 <= y <= 2040)
+
+
 @router.get("/planning")
 def get_planning_overview(
     year: int | None = Query(default=None, ge=2020, le=2040),
     parcel_group: str | None = Query(default=None, max_length=140),
     include_global: bool = Query(default=True),
     task_kind: str | None = Query(default=None, max_length=30),
+    source_filter: str | None = Query(default=None, max_length=30),
     company: Company = Depends(get_active_company),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     target_year = year or date.today().year
-    q = (
+    year_start = date(target_year, 1, 1)
+    year_end = date(target_year, 12, 31)
+
+    # 1. Tareas planificadas manualmente o sugeridas en el Planing
+    planned_rows = (
         db.query(PlannedTask)
         .options(joinedload(PlannedTask.parcel))
         .filter(
             PlannedTask.company_id == company.id,
             PlannedTask.campaign_year == target_year,
         )
+        .order_by(
+            PlannedTask.month.asc(),
+            PlannedTask.planned_day.asc().nullslast(),
+            PlannedTask.id.asc(),
+        )
+        .all()
     )
+
+    # 2. Anotaciones reales incorporadas en el Cuaderno Digital (CUE)
+    cue_rows = (
+        db.query(CueEntry)
+        .options(joinedload(CueEntry.parcel))
+        .filter(
+            CueEntry.company_id == company.id,
+            CueEntry.entry_date >= year_start,
+            CueEntry.entry_date <= year_end,
+        )
+        .order_by(CueEntry.entry_date.asc(), CueEntry.id.asc())
+        .all()
+    )
+
+    # 3. Registros y movimientos incorporados desde Inicio (Cuéntame / guardado directo) y Contar
+    tx_rows = (
+        db.query(Transaction)
+        .options(joinedload(Transaction.parcel))
+        .filter(
+            Transaction.company_id == company.id,
+            Transaction.tx_date >= year_start,
+            Transaction.tx_date <= year_end,
+        )
+        .order_by(Transaction.tx_date.asc(), Transaction.id.asc())
+        .all()
+    )
+
+    tx_by_id = {tx.id: tx for tx in tx_rows}
+    linked_tx_ids = {e.linked_transaction_id for e in cue_rows if e.linked_transaction_id is not None}
+
+    tasks: list[dict[str, Any]] = [_planned_task_to_dict(r) for r in planned_rows]
+
+    for entry in cue_rows:
+        linked_tx = tx_by_id.get(entry.linked_transaction_id) if entry.linked_transaction_id else None
+        tasks.append(
+            cue_entry_to_planning_item(
+                {
+                    "id": entry.id,
+                    "entry_type": entry.entry_type,
+                    "entry_date": entry.entry_date,
+                    "recorded_at": entry.recorded_at,
+                    "parcel_id": entry.parcel_id,
+                    "parcel_name": entry.parcel.name if entry.parcel else None,
+                    "crop_name": entry.crop_name,
+                    "treated_area_ha": entry.treated_area_ha,
+                    "product_name": entry.product_name,
+                    "mapa_reg_number": entry.mapa_reg_number,
+                    "pest_target": entry.pest_target,
+                    "dose_value": entry.dose_value,
+                    "dose_unit": entry.dose_unit,
+                    "broth_volume_l_ha": entry.broth_volume_l_ha,
+                    "safety_days": entry.safety_days,
+                    "fertilizer_type": entry.fertilizer_type,
+                    "n_pct": entry.n_pct,
+                    "p_pct": entry.p_pct,
+                    "k_pct": entry.k_pct,
+                    "water_m3_ha": entry.water_m3_ha,
+                    "irrigation_system": entry.irrigation_system,
+                    "harvest_kg": entry.harvest_kg,
+                    "harvest_destination": entry.harvest_destination,
+                    "batch_lot": entry.batch_lot,
+                    "cost_eur": entry.cost_eur,
+                    "notes": entry.notes,
+                },
+                linked_labor_hours=linked_tx.labor_hours if linked_tx else None,
+            )
+        )
+
+    for tx in tx_rows:
+        if tx.id in linked_tx_ids:
+            continue
+        tx_payload = {
+            "id": tx.id,
+            "tx_date": tx.tx_date,
+            "concept": tx.concept,
+            "tx_type": tx.tx_type,
+            "category": tx.category,
+            "amount": tx.amount,
+            "parcel_id": tx.parcel_id,
+            "parcel_name": tx.parcel.name if tx.parcel else None,
+            "status": tx.status,
+            "source": tx.source,
+            "is_estimated": bool(tx.is_estimated),
+            "labor_hours": tx.labor_hours,
+            "ai_notes": tx.ai_notes,
+            "created_at": tx.created_at,
+        }
+        if not should_include_transaction_in_planning(tx_payload):
+            continue
+        tasks.append(transaction_to_planning_item(tx_payload))
+
+    # Filtro por origen (todos | planing | cuaderno | registro | incorporados)
+    src_filter = (source_filter or "").strip().lower()
+    if src_filter and src_filter != "todos":
+        if src_filter == "incorporados":
+            tasks = [t for t in tasks if t["source_type"] in ("cuaderno", "registro")]
+        else:
+            tasks = [t for t in tasks if t["source_type"] == src_filter]
+
+    # Filtro por tipo de labor/tratamiento
     if task_kind and task_kind != "todos":
-        q = q.filter(PlannedTask.task_kind == task_kind)
+        tasks = [t for t in tasks if t["task_kind"] == task_kind]
 
-    rows = q.order_by(
-        PlannedTask.month.asc(),
-        PlannedTask.planned_day.asc().nullslast(),
-        PlannedTask.id.asc(),
-    ).all()
-
-    tasks = [_planned_task_to_dict(r) for r in rows]
-
+    # Filtro por finca agrupada o tareas globales
     filter_group = (parcel_group or "").strip().lower()
     if filter_group:
         if filter_group == "__global__":
@@ -2912,9 +3342,19 @@ def get_planning_overview(
                 or (include_global and t["scope"] == "todas")
             ]
 
+    # Orden cronológico: mes -> día -> registros reales antes que planificados sin día -> id
+    tasks.sort(
+        key=lambda t: (
+            int(t["month"]),
+            t["planned_day"] is None,
+            int(t["planned_day"]) if t["planned_day"] is not None else 99,
+            0 if t["source_type"] != "planing" else 1,
+            int(t["id"]),
+        )
+    )
+
     summary = build_planning_summary(tasks)
-    cur_year = date.today().year
-    available_years = sorted({cur_year - 1, cur_year, cur_year + 1, cur_year + 2, target_year})
+    available_years = _collect_planning_available_years(db, company.id, target_year)
 
     return {
         "campaign_year": target_year,

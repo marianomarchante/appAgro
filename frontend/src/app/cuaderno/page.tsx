@@ -1430,7 +1430,7 @@ export default function CuadernoDigitalPage() {
                     <p className="text-sm font-black text-stone-950">
                       {item.entry_type === "fitosanitario" && (
                         <>
-                          {item.product_name}
+                          {item.product_name || "Tratamiento fitosanitario"}
                           {item.mapa_reg_number ? ` · MAPA ${item.mapa_reg_number}` : " · (Sin nº MAPA)"}
                           {item.pest_target ? ` · Contra: ${item.pest_target}` : ""}
                           {item.dose_value ? ` · ${item.dose_value} ${item.dose_unit || ""}` : ""}
@@ -1439,24 +1439,32 @@ export default function CuadernoDigitalPage() {
                       )}
                       {item.entry_type === "fertilizacion" && (
                         <>
-                          {item.product_name} ({item.fertilizer_type || "abono"}) ·{" "}
-                          {item.dose_value} {item.dose_unit || "kg/ha"} · N-P-K:{" "}
-                          {item.n_pct ?? 0}-{item.p_pct ?? 0}-{item.k_pct ?? 0}%
+                          {item.product_name || "Abonado"}
+                          {item.fertilizer_type ? ` (${item.fertilizer_type})` : ""}
+                          {item.dose_value ? ` · ${item.dose_value} ${item.dose_unit || "kg/ha"}` : ""}
+                          {(item.n_pct || item.p_pct || item.k_pct)
+                            ? ` · N-P-K: ${item.n_pct ?? 0}-${item.p_pct ?? 0}-${item.k_pct ?? 0}%`
+                            : ""}
                         </>
                       )}
                       {item.entry_type === "riego" && (
                         <>
-                          Riego {item.irrigation_system || ""} · {item.water_m3_ha} m³/ha
+                          {item.water_m3_ha
+                            ? `Riego ${item.irrigation_system || ""} · ${item.water_m3_ha} m³/ha`
+                            : item.product_name || `Riego ${item.irrigation_system || ""}`}
                         </>
                       )}
                       {item.entry_type === "cosecha" && (
                         <>
-                          Recolección: {formatNumber(item.harvest_kg || 0, 0)} kg
+                          {item.harvest_kg
+                            ? `Recolección: ${formatNumber(item.harvest_kg, 0)} kg`
+                            : item.product_name || "Recolección / Cosecha"}
                           {item.harvest_destination ? ` · Destino: ${item.harvest_destination}` : ""}
                           {item.batch_lot ? ` · Lote ${item.batch_lot}` : ""}
                         </>
                       )}
-                      {item.entry_type === "labor" && (item.notes || "Labor cultural registrada")}
+                      {item.entry_type === "labor" &&
+                        (item.notes || item.product_name || "Labor cultural registrada")}
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-stone-600">
@@ -1474,7 +1482,9 @@ export default function CuadernoDigitalPage() {
                       )}
                       {item.linked_transaction_id && (
                         <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-[#1E6B43]">
-                          Enlazado a cuentas ({formatEuro(item.cost_eur || 0)})
+                          {item.cost_eur && item.cost_eur > 0
+                            ? `Enlazado a cuentas (${formatEuro(item.cost_eur)})`
+                            : "Incorporado desde registro confirmado"}
                         </span>
                       )}
                     </div>

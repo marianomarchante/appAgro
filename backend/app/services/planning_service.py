@@ -1,6 +1,14 @@
 """
 Servicio Determinista del Planing Mensual de Labores y Tratamientos.
 
+Unifica en un único calendario mensual:
+1. Tareas programadas directamente en el Planing (`PlannedTask`).
+2. Anotaciones reales del Cuaderno Digital CUE (`CueEntry`: fitosanitarios,
+   fertilización, riegos, cosechas y labores).
+3. Registros y apuntes agrícolas incorporados desde Inicio o Contar
+   (`Transaction`: partes de voz, guardado directo, facturas, tickets, etc.),
+   evitando duplicados con las entradas del CUE enlazadas económicamente.
+
 Calcula resúmenes mensuales por finca o por la totalidad de la explotación y
 ofrece calendarios base orientativos según los cultivos habituales en España
 (viñedo, olivar, pistacho/almendro y cereal) para acelerar la planificación.
@@ -9,6 +17,7 @@ ofrece calendarios base orientativos según los cultivos habituales en España
 from __future__ import annotations
 
 import unicodedata
+from datetime import date, datetime
 from typing import Any
 
 MONTH_LABELS_ES = [
@@ -41,10 +50,534 @@ MONTH_FULL_ES = [
     "Diciembre",
 ]
 
+CUE_TYPE_TO_TASK_KIND: dict[str, str] = {
+    "fitosanitario": "tratamiento",
+    "fertilizacion": "abonado",
+    "riego": "riego",
+    "cosecha": "cosecha",
+    "labor": "labor",
+}
+
+TX_CATEGORY_LABELS: dict[str, str] = {
+    "semillas": "Semillas y plantones",
+    "abono": "Abono y fertilizantes",
+    "gasoil": "Gasoil y combustible",
+    "fitosanitarios": "Fitosanitarios y tratamientos",
+    "agua": "Agua y luz de riego",
+    "maquinaria": "Maquinaria y labores",
+    "mano_de_obra": "Mano de obra y labores",
+    "arrendamiento": "Arrendamiento",
+    "seguro_agrario": "Seguro agrario",
+    "otros_gastos": "Otros gastos",
+    "venta_cosecha": "Venta de cosecha",
+    "subvencion_pac": "Subvención PAC",
+    "otros_ingresos": "Otros ingresos",
+}
+
+TX_SOURCE_LABELS: dict[str, str] = {
+    "audio": "Nota de voz",
+    "texto": "Nota escrita",
+    "imagen": "Foto / Ticket",
+    "pdf": "Factura PDF",
+    "excel": "Excel / CSV",
+    "manual": "Registro directo",
+}
+
+# Categorías administrativas puras que no se incluyen en el planing salvo que lleven horas de labor
+_NON_FIELD_CATEGORIES = {"subvencion_pac", "arrendamiento", "seguro_agrario", "otros_ingresos"}
+
+_FIELD_ACTIVITY_KEYWORDS = (
+    "arad",
+    "arar",
+    "labr",
+    "labor",
+    "poda",
+    "sarment",
+    "tratamient",
+    "sulfat",
+    "fitosanit",
+    "herbicid",
+    "fungicid",
+    "insecticid",
+    "fumig",
+    "azufre",
+    "cobre",
+    "abono",
+    "abonad",
+    "fertiliz",
+    "estiercol",
+    "purin",
+    "riego",
+    "regar",
+    "goteo",
+    "cosech",
+    "vendimi",
+    "recolect",
+    "recolecc",
+    "vareo",
+    "siega",
+    "siembr",
+    "plantac",
+    "desbroc",
+    "picad",
+    "cultivad",
+    "injert",
+    "escard",
+    "aclareo",
+)
+
 
 def _norm(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", (text or "").strip().lower())
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def _fmt_num(val: float) -> str:
+    if float(val).is_integer():
+        return str(int(val))
+    return f"{val:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def should_include_transaction_in_planning(tx: dict[str, Any]) -> bool:
+    """Determina si un movimiento económico/parte debe mostrarse en el planing agrícola."""
+    hours = float(tx.get("labor_hours") or 0.0)
+    if hours > 0:
+        return True
+
+    category = (tx.get("category") or "").strip().lower()
+    if category in _NON_FIELD_CATEGORIES:
+        return False
+
+    if category in {
+        "fitosanitarios",
+        "abono",
+        "agua",
+        "venta_cosecha",
+        "mano_de_obra",
+        "maquinaria",
+        "semillas",
+        "gasoil",
+    }:
+        return True
+
+    # Para 'otros_gastos', incluir si pertenece a una parcela o describe una labor de campo
+    if tx.get("parcel_id") is not None or (tx.get("parcel_name") or "").strip():
+        return True
+
+    concept_norm = _norm(str(tx.get("concept") or ""))
+    return any(kw in concept_norm for kw in _FIELD_ACTIVITY_KEYWORDS)
+
+
+def infer_task_kind_from_transaction(category: str, concept: str) -> str:
+    """Clasifica una transacción agrícola en labor, tratamiento, abonado, riego o cosecha."""
+    cat = (category or "").strip().lower()
+    if cat == "fitosanitarios":
+        return "tratamiento"
+    if cat == "abono":
+        return "abonado"
+    if cat == "agua":
+        return "riego"
+    if cat == "venta_cosecha":
+        return "cosecha"
+
+    c = _norm(concept)
+    if any(
+        k in c
+        for k in (
+            "tratamient",
+            "sulfat",
+            "fitosanit",
+            "herbicid",
+            "fungicid",
+            "insecticid",
+            "fumig",
+            "azufre",
+            "cobre",
+            "glifosat",
+            "curar",
+            "atomizad",
+        )
+    ):
+        return "tratamiento"
+    if any(
+        k in c
+        for k in ("abono", "abonad", "fertiliz", "urea", "estiercol", "purin", "nitrat", "triple 15", "compost")
+    ):
+        return "abonado"
+    if any(k in c for k in ("riego", "regar", "goteo", "aspers", "fertirrig")):
+        return "riego"
+    if any(
+        k in c
+        for k in (
+            "cosech",
+            "vendimi",
+            "recolect",
+            "recolecc",
+            "vareo",
+            "siega",
+            "segar",
+            "entrega uva",
+            "recogida aceitun",
+        )
+    ):
+        return "cosecha"
+
+    return "labor"
+
+
+def cue_entry_to_planning_item(
+    entry: dict[str, Any],
+    linked_labor_hours: float | None = None,
+) -> dict[str, Any]:
+    """Convierte una anotación del Cuaderno Digital (CUE) en un elemento unificado del planing."""
+    entry_date = entry["entry_date"]
+    if isinstance(entry_date, str):
+        entry_date = date.fromisoformat(entry_date[:10])
+
+    entry_type = str(entry.get("entry_type") or "labor")
+    task_kind = CUE_TYPE_TO_TASK_KIND.get(entry_type, "labor")
+    product_name = (entry.get("product_name") or "").strip()
+    pest_target = (entry.get("pest_target") or "").strip()
+    crop_name = (entry.get("crop_name") or "").strip()
+    fertilizer_type = (entry.get("fertilizer_type") or "").strip()
+    notes_raw = (entry.get("notes") or "").strip()
+
+    # Título legible y directo (sin duplicar el prefijo si el texto ya empieza por él)
+    notes_used_as_title = False
+    prod_norm = _norm(product_name)
+    if entry_type == "fitosanitario":
+        if product_name:
+            title = (
+                product_name
+                if prod_norm.startswith(("tratamient", "sulfat", "fumig", "aplicac"))
+                else f"Tratamiento · {product_name}"
+            )
+        elif pest_target:
+            title = f"Tratamiento · {pest_target}"
+        else:
+            title = "Tratamiento fitosanitario"
+    elif entry_type == "fertilizacion":
+        if product_name:
+            title = (
+                product_name
+                if prod_norm.startswith(("abono", "abonad", "fertiliz", "estiercol", "purin"))
+                else f"Abonado · {product_name}"
+            )
+        elif fertilizer_type:
+            title = f"Abonado ({fertilizer_type})"
+        else:
+            title = "Abonado / Fertilización"
+    elif entry_type == "riego":
+        water = entry.get("water_m3_ha")
+        if water:
+            title = f"Riego · {_fmt_num(float(water))} m³/ha"
+        elif product_name:
+            title = product_name if prod_norm.startswith("rieg") else f"Riego · {product_name}"
+        else:
+            title = "Riego"
+    elif entry_type == "cosecha":
+        kg = entry.get("harvest_kg")
+        if kg:
+            title = f"Cosecha · {_fmt_num(float(kg))} kg"
+        elif product_name:
+            title = (
+                product_name
+                if prod_norm.startswith(("cosech", "recolect", "recolecc", "vendimi", "siega", "vareo"))
+                else f"Cosecha · {product_name}"
+            )
+        elif crop_name:
+            title = f"Cosecha · {crop_name}"
+        else:
+            title = "Cosecha / Recolección"
+    else:
+        if product_name:
+            title = product_name
+        elif notes_raw and len(notes_raw) <= 80:
+            title = notes_raw
+            notes_used_as_title = True
+        else:
+            title = f"Labor · {crop_name}" if crop_name else "Labor cultural"
+
+    # Detalle técnico enriquecido
+    detail_parts: list[str] = []
+    dose_val = entry.get("dose_value")
+    dose_unit = (entry.get("dose_unit") or "").strip()
+    if entry_type == "fitosanitario":
+        if pest_target:
+            detail_parts.append(f"Plaga: {pest_target}")
+        if dose_val is not None and float(dose_val) > 0:
+            detail_parts.append(f"Dosis: {_fmt_num(float(dose_val))} {dose_unit}".strip())
+        if entry.get("broth_volume_l_ha"):
+            detail_parts.append(f"Caldo: {_fmt_num(float(entry['broth_volume_l_ha']))} L/ha")
+        if entry.get("safety_days") is not None and int(entry["safety_days"]) > 0:
+            detail_parts.append(f"Plazo seg.: {int(entry['safety_days'])} d")
+        if entry.get("mapa_reg_number"):
+            detail_parts.append(f"MAPA {entry['mapa_reg_number']}")
+    elif entry_type == "fertilizacion":
+        if dose_val is not None and float(dose_val) > 0:
+            detail_parts.append(f"Dosis: {_fmt_num(float(dose_val))} {dose_unit}".strip())
+        n_pct = entry.get("n_pct")
+        p_pct = entry.get("p_pct")
+        k_pct = entry.get("k_pct")
+        if any(v is not None and float(v) > 0 for v in (n_pct, p_pct, k_pct)):
+            detail_parts.append(
+                f"NPK {_fmt_num(float(n_pct or 0))}-{_fmt_num(float(p_pct or 0))}-{_fmt_num(float(k_pct or 0))}"
+            )
+        if fertilizer_type:
+            detail_parts.append(fertilizer_type)
+    elif entry_type == "riego":
+        if entry.get("irrigation_system"):
+            detail_parts.append(f"Sistema: {entry['irrigation_system']}")
+    elif entry_type == "cosecha":
+        if entry.get("harvest_destination"):
+            detail_parts.append(f"Destino: {entry['harvest_destination']}")
+        if entry.get("batch_lot"):
+            detail_parts.append(f"Lote: {entry['batch_lot']}")
+    else:
+        if crop_name:
+            detail_parts.append(crop_name)
+
+    if entry.get("treated_area_ha"):
+        detail_parts.append(f"{_fmt_num(float(entry['treated_area_ha']))} ha")
+
+    parcel_group = (entry.get("parcel_name") or "").strip() or None
+    cost_val = entry.get("cost_eur")
+    amount_eur = round(float(cost_val), 2) if cost_val is not None and float(cost_val) > 0 else None
+    tx_type = ("ingreso" if entry_type == "cosecha" else "gasto") if amount_eur is not None else None
+
+    recorded_at = entry.get("recorded_at")
+    if isinstance(recorded_at, datetime):
+        recorded_iso = recorded_at.isoformat()
+    else:
+        recorded_iso = str(recorded_at) if recorded_at else None
+
+    entry_id = int(entry["id"])
+    return {
+        "id": entry_id,
+        "uid": f"cuaderno:{entry_id}",
+        "source_type": "cuaderno",
+        "source_label": "Cuaderno CUE",
+        "source_id": entry_id,
+        "editable": False,
+        "pending_confirmation": False,
+        "campaign_year": entry_date.year,
+        "month": entry_date.month,
+        "planned_day": entry_date.day,
+        "entry_date": entry_date.isoformat(),
+        "task_kind": task_kind,
+        "title": title,
+        "parcel_id": entry.get("parcel_id"),
+        "parcel_group_name": parcel_group,
+        "scope": "finca" if parcel_group else "todas",
+        "estimated_hours": round(float(linked_labor_hours), 2) if linked_labor_hours and linked_labor_hours > 0 else None,
+        "amount_eur": amount_eur,
+        "tx_type": tx_type,
+        "product_or_detail": " · ".join(detail_parts) if detail_parts else None,
+        "status": "hecha",
+        "completed_at": recorded_iso,
+        "notes": None if notes_used_as_title else (notes_raw or None),
+        "created_at": recorded_iso,
+    }
+
+
+def transaction_to_planning_item(tx: dict[str, Any]) -> dict[str, Any]:
+    """Convierte un registro de Inicio / Contar (`Transaction`) en un elemento del planing."""
+    tx_date = tx["tx_date"]
+    if isinstance(tx_date, str):
+        tx_date = date.fromisoformat(tx_date[:10])
+
+    category = str(tx.get("category") or "otros_gastos")
+    concept = (tx.get("concept") or "").strip() or TX_CATEGORY_LABELS.get(category, "Labor agrícola")
+    task_kind = infer_task_kind_from_transaction(category, concept)
+    parcel_group = (tx.get("parcel_name") or "").strip() or None
+
+    raw_status = str(tx.get("status") or "confirmado")
+    is_pending = raw_status == "pendiente"
+    planning_status = "pendiente" if is_pending else "hecha"
+
+    amount_raw = float(tx.get("amount") or 0.0)
+    amount_eur = round(amount_raw, 2) if amount_raw > 0 else None
+    hours_raw = float(tx.get("labor_hours") or 0.0)
+    hours_val = round(hours_raw, 2) if hours_raw > 0 else None
+
+    src_key = str(tx.get("source") or "manual")
+    if src_key == "manual" and amount_eur is not None:
+        source_label = "Registro manual"
+    else:
+        source_label = TX_SOURCE_LABELS.get(src_key, "Registro")
+
+    detail_parts: list[str] = []
+    cat_label = TX_CATEGORY_LABELS.get(category)
+    if cat_label:
+        detail_parts.append(cat_label)
+    if tx.get("is_estimated"):
+        detail_parts.append("Dato estimado")
+
+    created_at = tx.get("created_at")
+    if isinstance(created_at, datetime):
+        created_iso = created_at.isoformat()
+    else:
+        created_iso = str(created_at) if created_at else None
+
+    tx_id = int(tx["id"])
+    return {
+        "id": tx_id,
+        "uid": f"registro:{tx_id}",
+        "source_type": "registro",
+        "source_label": source_label,
+        "source_id": tx_id,
+        "editable": False,
+        "pending_confirmation": is_pending,
+        "campaign_year": tx_date.year,
+        "month": tx_date.month,
+        "planned_day": tx_date.day,
+        "entry_date": tx_date.isoformat(),
+        "task_kind": task_kind,
+        "title": concept,
+        "parcel_id": tx.get("parcel_id"),
+        "parcel_group_name": parcel_group,
+        "scope": "finca" if parcel_group else "todas",
+        "estimated_hours": hours_val,
+        "amount_eur": amount_eur,
+        "tx_type": tx.get("tx_type") if amount_eur is not None else None,
+        "product_or_detail": " · ".join(detail_parts) if detail_parts else None,
+        "status": planning_status,
+        "completed_at": None if is_pending else created_iso,
+        "notes": (tx.get("ai_notes") or "").strip() or None,
+        "created_at": created_iso,
+    }
+
+
+TASK_KIND_TO_CUE_TYPE: dict[str, str] = {
+    "tratamiento": "fitosanitario",
+    "abonado": "fertilizacion",
+    "riego": "riego",
+    "cosecha": "cosecha",
+    "labor": "labor",
+}
+
+
+def should_sync_transaction_to_cue(tx: dict[str, Any]) -> bool:
+    """
+    Determina si un registro confirmado (`Transaction`) corresponde a una labor,
+    tratamiento, abonado, riego o cosecha y debe incorporarse automáticamente al
+    Cuaderno Digital de Explotación (CUE).
+    """
+    if str(tx.get("status") or "").strip().lower() != "confirmado":
+        return False
+
+    hours = float(tx.get("labor_hours") or 0.0)
+    if hours > 0:
+        return True
+
+    category = (tx.get("category") or "").strip().lower()
+    if category in _NON_FIELD_CATEGORIES:
+        return False
+
+    # Categorías directamente equivalentes a bloques del CUE
+    if category in {"fitosanitarios", "abono", "agua", "venta_cosecha", "mano_de_obra", "semillas"}:
+        return True
+
+    # Para maquinaria, gasoil u otros gastos, solo si el concepto describe una labor o tratamiento de campo
+    concept_norm = _norm(str(tx.get("concept") or ""))
+    return any(kw in concept_norm for kw in _FIELD_ACTIVITY_KEYWORDS)
+
+
+def build_cue_entry_payload_from_transaction(
+    tx: dict[str, Any],
+    parcel: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Construye los campos para crear un `CueEntry` a partir de una `Transaction` confirmada."""
+    category = str(tx.get("category") or "mano_de_obra")
+    concept = (tx.get("concept") or "").strip() or TX_CATEGORY_LABELS.get(category, "Labor agrícola")
+    task_kind = infer_task_kind_from_transaction(category, concept)
+    entry_type = TASK_KIND_TO_CUE_TYPE.get(task_kind, "labor")
+
+    tx_source = str(tx.get("source") or "manual").strip().lower()
+    if tx_source == "audio":
+        cue_source = "voz"
+    elif tx_source in ("imagen", "pdf"):
+        cue_source = "foto"
+    else:
+        cue_source = "manual"
+
+    hours = float(tx.get("labor_hours") or 0.0)
+    amount = float(tx.get("amount") or 0.0)
+    ai_notes = (tx.get("ai_notes") or "").strip()
+
+    note_parts: list[str] = []
+    if entry_type == "labor":
+        note_parts.append(concept)
+    if hours > 0:
+        note_parts.append(f"Duración: {_fmt_num(hours)} h")
+    if ai_notes and ai_notes.lower() not in concept.lower():
+        note_parts.append(ai_notes)
+
+    return {
+        "entry_type": entry_type,
+        "entry_date": tx["tx_date"],
+        "parcel_id": tx.get("parcel_id"),
+        "sigpac_ref": parcel.get("sigpac_ref") if parcel else None,
+        "crop_name": parcel.get("crop_type") if parcel else None,
+        "treated_area_ha": parcel.get("hectares") if parcel else None,
+        "product_name": concept[:160],
+        "cost_eur": round(amount, 2) if amount > 0 else None,
+        "linked_transaction_id": tx.get("id"),
+        "source": cue_source,
+        "notes": " · ".join(note_parts) if note_parts else None,
+    }
+
+
+def build_parcel_activities_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Resumen de labores, tratamientos, horas y orígenes para el panel de una parcela o grupo."""
+    counts = {
+        "total": 0,
+        "labores": 0,
+        "tratamientos": 0,
+        "abonados": 0,
+        "riegos": 0,
+        "cosechas": 0,
+        "cuaderno_count": 0,
+        "planing_count": 0,
+        "registro_count": 0,
+        "total_hours": 0.0,
+        "total_cost_eur": 0.0,
+    }
+    for item in items:
+        if str(item.get("status") or "") == "cancelada":
+            continue
+        counts["total"] += 1
+        kind = str(item.get("task_kind") or "labor")
+        if kind == "tratamiento":
+            counts["tratamientos"] += 1
+        elif kind == "abonado":
+            counts["abonados"] += 1
+        elif kind == "riego":
+            counts["riegos"] += 1
+        elif kind == "cosecha":
+            counts["cosechas"] += 1
+        else:
+            counts["labores"] += 1
+
+        src = str(item.get("source_type") or "planing")
+        if src == "cuaderno":
+            counts["cuaderno_count"] += 1
+        elif src == "registro":
+            counts["registro_count"] += 1
+        else:
+            counts["planing_count"] += 1
+
+        hrs = float(item.get("estimated_hours") or 0.0)
+        if hrs > 0:
+            counts["total_hours"] += hrs
+
+        amt = float(item.get("amount_eur") or 0.0)
+        if amt > 0 and item.get("tx_type") != "ingreso":
+            counts["total_cost_eur"] += amt
+
+    counts["total_hours"] = round(counts["total_hours"], 1)
+    counts["total_cost_eur"] = round(counts["total_cost_eur"], 2)
+    return counts
 
 
 def suggest_seasonal_tasks_for_crop(crop_type: str) -> list[dict[str, Any]]:
@@ -114,6 +647,8 @@ def build_planning_summary(tasks: list[dict[str, Any]]) -> dict[str, Any]:
             "pending": 0,
             "labores": 0,
             "tratamientos": 0,
+            "planned_count": 0,
+            "incorporated_count": 0,
             "estimated_hours": 0.0,
         }
         for idx in range(12)
@@ -122,6 +657,10 @@ def build_planning_summary(tasks: list[dict[str, Any]]) -> dict[str, Any]:
     total = 0
     done = 0
     pending = 0
+    planned_count = 0
+    incorporated_count = 0
+    cuaderno_count = 0
+    registro_count = 0
     total_hours = 0.0
 
     for t in tasks:
@@ -131,6 +670,7 @@ def build_planning_summary(tasks: list[dict[str, Any]]) -> dict[str, Any]:
         bucket = months[m - 1]
         status = str(t.get("status") or "pendiente")
         kind = str(t.get("task_kind") or "labor")
+        source_type = str(t.get("source_type") or "planing")
         hrs = float(t.get("estimated_hours") or 0.0)
 
         if status == "cancelada":
@@ -144,6 +684,17 @@ def build_planning_summary(tasks: list[dict[str, Any]]) -> dict[str, Any]:
         else:
             bucket["pending"] += 1
             pending += 1
+
+        if source_type == "planing":
+            bucket["planned_count"] += 1
+            planned_count += 1
+        else:
+            bucket["incorporated_count"] += 1
+            incorporated_count += 1
+            if source_type == "cuaderno":
+                cuaderno_count += 1
+            elif source_type == "registro":
+                registro_count += 1
 
         if kind == "tratamiento":
             bucket["tratamientos"] += 1
@@ -159,6 +710,10 @@ def build_planning_summary(tasks: list[dict[str, Any]]) -> dict[str, Any]:
             "total": total,
             "done": done,
             "pending": pending,
+            "planned_count": planned_count,
+            "incorporated_count": incorporated_count,
+            "cuaderno_count": cuaderno_count,
+            "registro_count": registro_count,
             "estimated_hours": round(total_hours, 1),
         },
     }

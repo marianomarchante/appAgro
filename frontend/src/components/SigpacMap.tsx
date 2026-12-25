@@ -36,6 +36,8 @@ interface SigpacMapProps {
   onSelectParcelGroup?: (parcels: ParcelOverview[]) => void;
   onOpenParcelAccounts?: (parcel: ParcelOverview) => void;
   onOpenGroupAccounts?: (groupName: string, parcels: ParcelOverview[]) => void;
+  onOpenParcelActivities?: (parcel: ParcelOverview) => void;
+  onOpenGroupActivities?: (groupName: string, parcels: ParcelOverview[]) => void;
   onRenameParcel?: (parcel: ParcelOverview) => void;
   onRenameGroup?: (groupName: string, parcels: ParcelOverview[]) => void;
   onDeleteParcel?: (parcel: ParcelOverview) => void;
@@ -57,6 +59,8 @@ export function SigpacMap({
   onSelectParcelGroup,
   onOpenParcelAccounts,
   onOpenGroupAccounts,
+  onOpenParcelActivities,
+  onOpenGroupActivities,
   onRenameParcel,
   onRenameGroup,
   onDeleteParcel,
@@ -688,6 +692,15 @@ export function SigpacMap({
                     Ver cuentas
                   </button>
                 )}
+                {onOpenGroupActivities && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenGroupActivities(selectedParcels[0].name, selectedParcels)}
+                    className="px-3 py-1 rounded-lg bg-[#1E6B43] hover:bg-[#165334] text-white font-black text-xs cursor-pointer"
+                  >
+                    Labores y trat.
+                  </button>
+                )}
                 {onRenameGroup && (
                   <button
                     type="button"
@@ -709,6 +722,15 @@ export function SigpacMap({
                       className="px-3 py-1 rounded-lg bg-[#F2C94C] text-[#381132] font-black text-xs cursor-pointer"
                     >
                       Ver cuentas
+                    </button>
+                  )}
+                  {onOpenParcelActivities && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenParcelActivities(selectedParcel)}
+                      className="px-3 py-1 rounded-lg bg-[#1E6B43] hover:bg-[#165334] text-white font-black text-xs cursor-pointer"
+                    >
+                      Labores y trat.
                     </button>
                   )}
                   {onRenameParcel && (

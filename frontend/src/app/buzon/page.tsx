@@ -258,7 +258,7 @@ export default function ContarPage() {
     await api.confirmTransaction(id, updates);
     setFeedback({
       type: "success",
-      text: "Guardado en tu explotación. Ya cuenta en tus números.",
+      text: "Confirmado y guardado en tu explotación. Las labores y tratamientos se incorporan también al Cuaderno Digital y al Planing.",
     });
     await loadInboxData();
   }

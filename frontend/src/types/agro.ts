@@ -854,18 +854,28 @@ export interface CueExtractResponse {
 
 export type PlannedTaskKind = "labor" | "tratamiento" | "abonado" | "riego" | "cosecha";
 export type PlannedTaskStatus = "pendiente" | "en_curso" | "hecha" | "cancelada";
+export type PlanningSourceType = "planing" | "cuaderno" | "registro";
 
 export interface PlannedTask {
   id: number;
+  uid: string;
+  source_type: PlanningSourceType;
+  source_label: string;
+  source_id: number;
+  editable: boolean;
+  pending_confirmation: boolean;
   campaign_year: number;
   month: number;
   planned_day: number | null;
+  entry_date: string | null;
   task_kind: PlannedTaskKind;
   title: string;
   parcel_id: number | null;
   parcel_group_name: string | null;
   scope: "finca" | "todas";
   estimated_hours: number | null;
+  amount_eur: number | null;
+  tx_type: "ingreso" | "gasto" | null;
   product_or_detail: string | null;
   status: PlannedTaskStatus;
   completed_at: string | null;
@@ -882,6 +892,8 @@ export interface PlanningMonthSummary {
   pending: number;
   labores: number;
   tratamientos: number;
+  planned_count: number;
+  incorporated_count: number;
   estimated_hours: number;
 }
 
@@ -894,8 +906,31 @@ export interface PlanningOverviewResponse {
     total: number;
     done: number;
     pending: number;
+    planned_count: number;
+    incorporated_count: number;
+    cuaderno_count: number;
+    registro_count: number;
     estimated_hours: number;
   };
+}
+
+export interface ParcelActivitiesSummary {
+  total: number;
+  labores: number;
+  tratamientos: number;
+  abonados: number;
+  riegos: number;
+  cosechas: number;
+  cuaderno_count: number;
+  planing_count: number;
+  registro_count: number;
+  total_hours: number;
+  total_cost_eur: number;
+}
+
+export interface ParcelActivitiesResponse {
+  items: PlannedTask[];
+  summary: ParcelActivitiesSummary;
 }
 
 
