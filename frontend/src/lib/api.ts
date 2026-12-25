@@ -345,6 +345,7 @@ export const api = {
     file: File | Blob,
     filename = "nota_voz.webm",
     hints?: {
+      crop?: string | null;
       labor?: string | null;
       parcel_id?: number | null;
       parcel_name?: string | null;
@@ -353,6 +354,7 @@ export const api = {
   ) => {
     const fd = new FormData();
     fd.append("file", file, filename);
+    if (hints?.crop) fd.append("crop", hints.crop);
     if (hints?.labor) fd.append("labor", hints.labor);
     if (hints?.parcel_id !== undefined && hints?.parcel_id !== null) {
       fd.append("parcel_id", String(hints.parcel_id));

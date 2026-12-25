@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Send,
   Sparkles,
+  Sprout,
   Square,
   Sun,
   Wind,
@@ -64,15 +65,142 @@ function HomeWeatherIcon({
   }
 }
 
-const COMMON_LABORS = ["Arado", "Tratamiento", "Poda", "Sarmentar", "Recolectar"] as const;
+type HomeCropKey = "vid" | "olivo" | "almendro" | "pistacho" | "cereal";
 
-const LABOR_TO_CATEGORY: Record<string, string> = {
-  Arado: "maquinaria",
-  Tratamiento: "fitosanitarios",
-  Poda: "mano_de_obra",
-  Sarmentar: "mano_de_obra",
-  Recolectar: "mano_de_obra",
+interface CropLaborOption {
+  label: string;
+  category: string;
+}
+
+const HOME_CROP_STORAGE_PREFIX = "agro_home_crop_v1";
+
+const HOME_CROPS: Array<{ key: HomeCropKey; label: string }> = [
+  { key: "vid", label: "Vid" },
+  { key: "olivo", label: "Olivo" },
+  { key: "almendro", label: "Almendro" },
+  { key: "pistacho", label: "Pistacho" },
+  { key: "cereal", label: "Cereal" },
+];
+
+// Labores habituales por cultivo en España ordenadas de más a menos frecuentes en la campaña
+const CROP_LABORS: Record<HomeCropKey, CropLaborOption[]> = {
+  vid: [
+    { label: "Arado / Laboreo", category: "maquinaria" },
+    { label: "Tratamiento fitosanitario", category: "fitosanitarios" },
+    { label: "Poda", category: "mano_de_obra" },
+    { label: "Riego", category: "agua" },
+    { label: "Poda en verde / Desbrote", category: "mano_de_obra" },
+    { label: "Sarmentar / Picado", category: "mano_de_obra" },
+    { label: "Vendimia / Recolección", category: "mano_de_obra" },
+    { label: "Abonado", category: "abono" },
+    { label: "Herbicida / Control hierba", category: "fitosanitarios" },
+    { label: "Atado / Emparrado", category: "mano_de_obra" },
+    { label: "Reposición de marras", category: "semillas" },
+  ],
+  olivo: [
+    { label: "Arado / Laboreo", category: "maquinaria" },
+    { label: "Tratamiento fitosanitario", category: "fitosanitarios" },
+    { label: "Riego", category: "agua" },
+    { label: "Recolección aceituna", category: "mano_de_obra" },
+    { label: "Poda", category: "mano_de_obra" },
+    { label: "Picado / Retirada de ramón", category: "maquinaria" },
+    { label: "Abonado / Foliar", category: "abono" },
+    { label: "Desvareto / Quitar chupones", category: "mano_de_obra" },
+    { label: "Herbicida / Desbroce", category: "fitosanitarios" },
+  ],
+  almendro: [
+    { label: "Riego / Fertirrigación", category: "agua" },
+    { label: "Tratamiento fitosanitario", category: "fitosanitarios" },
+    { label: "Arado / Laboreo", category: "maquinaria" },
+    { label: "Poda", category: "mano_de_obra" },
+    { label: "Abonado", category: "abono" },
+    { label: "Recolección almendra", category: "mano_de_obra" },
+    { label: "Picado de restos de poda", category: "maquinaria" },
+    { label: "Herbicida / Desbroce", category: "fitosanitarios" },
+    { label: "Quitar chupones", category: "mano_de_obra" },
+    { label: "Plantación / Reposición", category: "semillas" },
+  ],
+  pistacho: [
+    { label: "Arado / Laboreo", category: "maquinaria" },
+    { label: "Riego / Fertirrigación", category: "agua" },
+    { label: "Tratamiento fitosanitario", category: "fitosanitarios" },
+    { label: "Poda", category: "mano_de_obra" },
+    { label: "Abonado / Foliar", category: "abono" },
+    { label: "Recolección pistacho", category: "mano_de_obra" },
+    { label: "Picado de restos de poda", category: "maquinaria" },
+    { label: "Herbicida / Control hierba", category: "fitosanitarios" },
+    { label: "Quitar chupones / Rebrotes", category: "mano_de_obra" },
+    { label: "Injerto / Plantación", category: "semillas" },
+  ],
+  cereal: [
+    { label: "Arado / Laboreo", category: "maquinaria" },
+    { label: "Abonado de cobertera", category: "abono" },
+    { label: "Tratamiento herbicida", category: "fitosanitarios" },
+    { label: "Siembra / Sementera", category: "semillas" },
+    { label: "Abonado de fondo", category: "abono" },
+    { label: "Cosecha / Siega", category: "maquinaria" },
+    { label: "Tratamiento fungicida / plagas", category: "fitosanitarios" },
+    { label: "Rulado", category: "maquinaria" },
+    { label: "Empacado / Picado de paja", category: "maquinaria" },
+    { label: "Riego", category: "agua" },
+  ],
 };
+
+function isValidHomeCrop(value: string | null): value is HomeCropKey {
+  return value === "vid" || value === "olivo" || value === "almendro" || value === "pistacho" || value === "cereal";
+}
+
+function inferHomeCropFromText(cropText?: string | null): HomeCropKey | null {
+  const norm = (cropText || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (!norm) return null;
+  if (norm.includes("pistach")) return "pistacho";
+  if (norm.includes("almendr")) return "almendro";
+  if (norm.includes("oliv") || norm.includes("aceitun")) return "olivo";
+  if (norm.includes("vin") || norm.includes("vid") || norm.includes("uva") || norm.includes("cepa")) return "vid";
+  if (
+    norm.includes("cereal") ||
+    norm.includes("trigo") ||
+    norm.includes("cebada") ||
+    norm.includes("avena") ||
+    norm.includes("centeno") ||
+    norm.includes("maiz")
+  ) {
+    return "cereal";
+  }
+  return null;
+}
+
+function getCropStorageKey(companyId?: number | null): string {
+  return companyId ? `${HOME_CROP_STORAGE_PREFIX}_company_${companyId}` : HOME_CROP_STORAGE_PREFIX;
+}
+
+function readStoredHomeCrop(companyId?: number | null): HomeCropKey | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const companySaved = companyId ? window.localStorage.getItem(getCropStorageKey(companyId)) : null;
+    if (isValidHomeCrop(companySaved)) return companySaved;
+    const globalSaved = window.localStorage.getItem(HOME_CROP_STORAGE_PREFIX);
+    if (isValidHomeCrop(globalSaved)) return globalSaved;
+  } catch {
+    // ignorar entornos con almacenamiento restringido
+  }
+  return null;
+}
+
+function saveStoredHomeCrop(crop: HomeCropKey, companyId?: number | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(HOME_CROP_STORAGE_PREFIX, crop);
+    if (companyId) {
+      window.localStorage.setItem(getCropStorageKey(companyId), crop);
+    }
+  } catch {
+    // ignorar entornos con almacenamiento restringido
+  }
+}
 
 const HALF_HOUR_OPTIONS: number[] = Array.from({ length: 32 }, (_, idx) => (idx + 1) * 0.5);
 
@@ -100,7 +228,8 @@ export default function InicioPage() {
   const [question, setQuestion] = useState("");
   const [updatingApp, setUpdatingApp] = useState(false);
 
-  // Refuerzos desplegables para "Cuéntame.." (labor, finca agrupada y horas en tramos de 0,5 h)
+  // Refuerzos desplegables para "Cuéntame.." (cultivo recordado, labor según cultivo, finca y horas)
+  const [selectedCrop, setSelectedCrop] = useState<HomeCropKey>("vid");
   const [selectedLabor, setSelectedLabor] = useState<string>("");
   const [selectedFarmKey, setSelectedFarmKey] = useState<string>("");
   const [selectedHours, setSelectedHours] = useState<string>("");
@@ -121,11 +250,22 @@ export default function InicioPage() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioFileInputRef = useRef<HTMLInputElement | null>(null);
   const voiceHintsRef = useRef<{
+    crop: string | null;
     labor: string | null;
     parcel_id: number | null;
     parcel_name: string | null;
     hours: number | null;
-  }>({ labor: null, parcel_id: null, parcel_name: null, hours: null });
+  }>({ crop: null, labor: null, parcel_id: null, parcel_name: null, hours: null });
+
+  const cropLabors = useMemo<CropLaborOption[]>(
+    () => CROP_LABORS[selectedCrop] || CROP_LABORS.vid,
+    [selectedCrop]
+  );
+
+  const selectedCropLabel = useMemo(
+    () => HOME_CROPS.find((c) => c.key === selectedCrop)?.label || "Vid",
+    [selectedCrop]
+  );
 
   const farmOptions = useMemo<GroupedFarmOption[]>(() => {
     const parcels = overview?.by_parcel ?? [];
@@ -158,12 +298,35 @@ export default function InicioPage() {
   useEffect(() => {
     const parsedHours = selectedHours ? Number(selectedHours) : null;
     voiceHintsRef.current = {
+      crop: selectedCropLabel,
       labor: selectedLabor || null,
       parcel_id: selectedFarm ? selectedFarm.parcelId : null,
       parcel_name: selectedFarm ? selectedFarm.name : null,
       hours: parsedHours && Number.isFinite(parsedHours) && parsedHours > 0 ? parsedHours : null,
     };
-  }, [selectedLabor, selectedFarm, selectedHours]);
+  }, [selectedCropLabel, selectedLabor, selectedFarm, selectedHours]);
+
+  // Recuperar el cultivo elegido en la sesión anterior (o inferirlo si aún no hay preferencia guardada)
+  useEffect(() => {
+    const stored = readStoredHomeCrop(activeCompany?.id);
+    if (stored) {
+      setSelectedCrop(stored);
+      return;
+    }
+    const inferred = inferHomeCropFromText(overview?.by_parcel?.[0]?.crop_type);
+    if (inferred) {
+      setSelectedCrop(inferred);
+    }
+  }, [activeCompany?.id, overview?.by_parcel]);
+
+  function handleSelectCrop(nextCrop: HomeCropKey) {
+    setSelectedCrop(nextCrop);
+    saveStoredHomeCrop(nextCrop, activeCompany?.id);
+    const allowedLabels = CROP_LABORS[nextCrop].map((item) => item.label);
+    if (selectedLabor && !allowedLabels.includes(selectedLabor)) {
+      setSelectedLabor("");
+    }
+  }
 
   // Limpiar parámetro temporal de recarga forzada en la URL tras actualizar
   useEffect(() => {
@@ -341,7 +504,8 @@ export default function InicioPage() {
       ? `Labor en ${selectedFarm.name}`
       : "Labor agrícola";
 
-    const category = (selectedLabor && LABOR_TO_CATEGORY[selectedLabor]) || "mano_de_obra";
+    const matchedLaborObj = cropLabors.find((item) => item.label === selectedLabor);
+    const category = matchedLaborObj?.category || "mano_de_obra";
 
     setSavingDirect(true);
     setVoiceFeedback(null);
@@ -539,17 +703,41 @@ export default function InicioPage() {
                 )}
               </div>
 
-              {/* Opción "Hablar nota" reforzada con desplegables de Labor, Finca y Horas */}
+              {/* Opción "Hablar nota" reforzada con desplegables de Cultivo, Labor, Finca y Horas */}
               <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(0,0.85fr)] gap-3 items-stretch">
-                  {/* Izquierda: Labores más comunes */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
+                  {/* Cultivo (recordado entre sesiones) */}
+                  <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-2xl p-3 flex flex-col justify-between gap-1.5">
+                    <label
+                      htmlFor="home-voice-crop"
+                      className="text-xs font-extrabold uppercase tracking-wide text-[#1E6B43] inline-flex items-center gap-1"
+                    >
+                      <Sprout className="w-3.5 h-3.5 shrink-0" />
+                      Cultivo
+                    </label>
+                    <select
+                      id="home-voice-crop"
+                      value={selectedCrop}
+                      onChange={(e) => handleSelectCrop(e.target.value as HomeCropKey)}
+                      disabled={Boolean(voiceBusy)}
+                      className="w-full min-h-[46px] px-2.5 rounded-xl border-2 border-[#DFD6CC] bg-white text-sm font-extrabold text-stone-900 focus:border-[#1E6B43] focus:outline-none cursor-pointer disabled:opacity-60"
+                    >
+                      {HOME_CROPS.map((crop) => (
+                        <option key={crop.key} value={crop.key}>
+                          {crop.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Labores habituales del cultivo elegido (de más a menos frecuentes) */}
                   <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-2xl p-3 flex flex-col justify-between gap-1.5">
                     <label
                       htmlFor="home-voice-labor"
                       className="text-xs font-extrabold uppercase tracking-wide text-[#4A1942] inline-flex items-center gap-1"
                     >
                       <Wrench className="w-3.5 h-3.5 shrink-0" />
-                      Labor
+                      Labor ({selectedCropLabel})
                     </label>
                     <select
                       id="home-voice-labor"
@@ -559,43 +747,15 @@ export default function InicioPage() {
                       className="w-full min-h-[46px] px-2.5 rounded-xl border-2 border-[#DFD6CC] bg-white text-sm font-extrabold text-stone-900 focus:border-[#4A1942] focus:outline-none cursor-pointer disabled:opacity-60"
                     >
                       <option value="">Automática</option>
-                      {COMMON_LABORS.map((labor) => (
-                        <option key={labor} value={labor}>
-                          {labor}
+                      {cropLabors.map((labor) => (
+                        <option key={labor.label} value={labor.label}>
+                          {labor.label}
                         </option>
                       ))}
                     </select>
                   </div>
 
-                  {/* Centro: Botón Cuéntame.. */}
-                  <button
-                    type="button"
-                    onClick={recording ? stopRecording : startRecording}
-                    disabled={Boolean(voiceBusy) || savingDirect}
-                    className={`w-full min-h-[96px] p-4 rounded-2xl border-2 text-left flex flex-col justify-between shadow-sm cursor-pointer disabled:opacity-60 ${
-                      recording
-                        ? "bg-[#B91C1C] text-white border-red-900 animate-pulse"
-                        : "bg-[#4A1942] hover:bg-[#381132] text-white border-[#4A1942]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <div className="w-10 h-10 rounded-full bg-[#F2C94C] text-[#381132] flex items-center justify-center">
-                        {recording ? (
-                          <Square className="w-5 h-5 fill-[#381132]" />
-                        ) : (
-                          <Mic className="w-6 h-6" />
-                        )}
-                      </div>
-                      <span className="text-xs font-extrabold bg-white/15 px-2.5 py-1 rounded-full">
-                        {recording ? `${recordSeconds}s · Parar` : "Dictar"}
-                      </span>
-                    </div>
-                    <p className="text-lg font-extrabold mt-2">
-                      {recording ? "Enviar voz" : "Cuéntame.."}
-                    </p>
-                  </button>
-
-                  {/* Derecha del botón: Fincas rústicas (agrupadas en una sola entrada) */}
+                  {/* Fincas rústicas (agrupadas en una sola entrada) */}
                   <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-2xl p-3 flex flex-col justify-between gap-1.5">
                     <label
                       htmlFor="home-voice-farm"
@@ -622,7 +782,7 @@ export default function InicioPage() {
                     </select>
                   </div>
 
-                  {/* Derecha de fincas: Duración de la labor en tramos de media hora */}
+                  {/* Duración de la labor en tramos de media hora */}
                   <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-2xl p-3 flex flex-col justify-between gap-1.5">
                     <label
                       htmlFor="home-voice-hours"
@@ -648,25 +808,62 @@ export default function InicioPage() {
                   </div>
                 </div>
 
-                {canDirectSave && (
+                {/* Botón principal Cuéntame.. + Guardado directo */}
+                <div className={`grid grid-cols-1 ${canDirectSave ? "sm:grid-cols-2" : ""} gap-3 items-stretch`}>
                   <button
                     type="button"
-                    onClick={handleDirectSave}
-                    disabled={savingDirect || Boolean(voiceBusy) || recording}
-                    className="w-full min-h-[54px] px-5 rounded-2xl bg-[#1E6B43] hover:bg-[#165334] text-white border-2 border-[#14472D] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors disabled:opacity-60"
+                    onClick={recording ? stopRecording : startRecording}
+                    disabled={Boolean(voiceBusy) || savingDirect}
+                    className={`w-full min-h-[76px] px-5 py-3.5 rounded-2xl border-2 text-left flex items-center justify-between gap-3 shadow-sm cursor-pointer disabled:opacity-60 ${
+                      recording
+                        ? "bg-[#B91C1C] text-white border-red-900 animate-pulse"
+                        : "bg-[#4A1942] hover:bg-[#381132] text-white border-[#4A1942]"
+                    }`}
                   >
-                    {savingDirect ? (
-                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                    ) : (
-                      <Check className="w-5 h-5 shrink-0" />
-                    )}
-                    <span>
-                      {savingDirect
-                        ? "Guardando registro..."
-                        : `Guardar registro directamente (${directSaveLabel})`}
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-11 h-11 rounded-full bg-[#F2C94C] text-[#381132] flex items-center justify-center shrink-0">
+                        {recording ? (
+                          <Square className="w-5 h-5 fill-[#381132]" />
+                        ) : (
+                          <Mic className="w-6 h-6" />
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-lg font-extrabold leading-tight">
+                          {recording ? "Enviar voz" : "Cuéntame.."}
+                        </p>
+                        <p className="text-xs font-semibold text-purple-100">
+                          {recording
+                            ? "Pulsa para terminar y procesar"
+                            : `Dictar nota (${selectedCropLabel})`}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-extrabold bg-white/15 px-3 py-1 rounded-full shrink-0">
+                      {recording ? `${recordSeconds}s · Parar` : "Dictar"}
                     </span>
                   </button>
-                )}
+
+                  {canDirectSave && (
+                    <button
+                      type="button"
+                      onClick={handleDirectSave}
+                      disabled={savingDirect || Boolean(voiceBusy) || recording}
+                      className="w-full min-h-[76px] px-5 py-3.5 rounded-2xl bg-[#1E6B43] hover:bg-[#165334] text-white border-2 border-[#14472D] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors disabled:opacity-60"
+                    >
+                      {savingDirect ? (
+                        <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                      ) : (
+                        <Check className="w-5 h-5 shrink-0" />
+                      )}
+                      <span>
+                        {savingDirect
+                          ? "Guardando registro..."
+                          : `Guardar directamente (${directSaveLabel})`}
+                      </span>
+                    </button>
+                  )}
+                </div>
 
                 {hasVoiceHints && (
                   <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#FEF9E7] border border-[#E5C158] text-xs font-bold text-stone-800">

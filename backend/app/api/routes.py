@@ -1430,6 +1430,7 @@ def ingest_text(
 @router.post("/ingest/audio", response_model=IngestResponse)
 async def ingest_audio(
     file: UploadFile = File(...),
+    crop: str | None = Form(default=None),
     labor: str | None = Form(default=None),
     parcel_id: int | None = Form(default=None),
     parcel_name: str | None = Form(default=None),
@@ -1451,7 +1452,8 @@ async def ingest_audio(
     ]
 
     # Validar y normalizar refuerzos opcionales elegidos en los desplegables de Inicio
-    clean_labor = (labor or "").strip()[:60] or None
+    clean_crop = (crop or "").strip()[:60] or None
+    clean_labor = (labor or "").strip()[:80] or None
     resolved_parcel_id: int | None = None
     resolved_parcel_name: str | None = (parcel_name or "").strip()[:120] or None
     if parcel_id is not None:
@@ -1467,15 +1469,17 @@ async def ingest_audio(
         resolved_hours = round(min(float(hours), 500.0), 2)
 
     hints: dict[str, Any] = {
+        "crop": clean_crop,
         "labor": clean_labor,
         "parcel_name": resolved_parcel_name,
         "hours": resolved_hours,
     }
-    has_hints = any(v is not None for v in hints.values())
+    has_hints = any(v is not None for v in (clean_labor, resolved_parcel_name, resolved_hours))
+    has_prompt_hints = has_hints or clean_crop is not None
 
     try:
         batch, ai_mode, model_used, warning = ai_service.extract_from_media(
-            content, mime, orig_name, "audio", parcel_dicts, hints=hints if has_hints else None
+            content, mime, orig_name, "audio", parcel_dicts, hints=hints if has_prompt_hints else None
         )
         if has_hints:
             batch = ai_service.apply_voice_hints_override(batch, hints)

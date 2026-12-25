@@ -369,12 +369,63 @@ def _resolve_labor_hint_meta(labor_raw: str | None) -> dict[str, Any] | None:
     norm = _normalize_match_text(clean)
     if norm in VOICE_LABOR_HINTS:
         return VOICE_LABOR_HINTS[norm]
+
+    # Clasificación inteligente para labores dinámicas por cultivo
+    tokens = [t for t in re.split(r"[\s/,;-]+", norm) if len(t) >= 4] or [norm]
+    if any(k in norm for k in ("tratamient", "fitosanit", "herbicid", "fungicid", "insecticid", "plaga")):
+        return {
+            "label": clean,
+            "category": "fitosanitarios",
+            "allowed_categories": {"fitosanitarios", "mano_de_obra"},
+            "allow_income": False,
+            "keywords": tokens + ["tratamient", "sulfat", "herbicid", "fungicid"],
+        }
+    if any(k in norm for k in ("abonad", "foliar", "cobertera", "fondo")):
+        return {
+            "label": clean,
+            "category": "abono",
+            "allowed_categories": {"abono", "mano_de_obra", "maquinaria"},
+            "allow_income": False,
+            "keywords": tokens + ["abono", "abonad", "fertiliz"],
+        }
+    if any(k in norm for k in ("riego", "fertirrig")):
+        return {
+            "label": clean,
+            "category": "agua",
+            "allowed_categories": {"agua", "abono", "mano_de_obra"},
+            "allow_income": False,
+            "keywords": tokens + ["riego", "regar", "fertirrig"],
+        }
+    if any(k in norm for k in ("vendimi", "recolecc", "cosech", "siega")):
+        return {
+            "label": clean,
+            "category": "mano_de_obra",
+            "allowed_categories": {"mano_de_obra", "maquinaria", "venta_cosecha"},
+            "allow_income": True,
+            "keywords": tokens + ["recolect", "cosech", "vendimi", "siega"],
+        }
+    if any(k in norm for k in ("siembr", "sementer", "plantac", "reposic", "marras", "injert")):
+        return {
+            "label": clean,
+            "category": "semillas",
+            "allowed_categories": {"semillas", "mano_de_obra", "maquinaria"},
+            "allow_income": False,
+            "keywords": tokens + ["siembr", "plant", "injert"],
+        }
+    if any(k in norm for k in ("arad", "laboreo", "picado", "rulado", "empacad")):
+        return {
+            "label": clean,
+            "category": "maquinaria",
+            "allowed_categories": {"maquinaria", "mano_de_obra", "gasoil"},
+            "allow_income": False,
+            "keywords": tokens + ["arad", "labr", "picad", "rulo", "empac"],
+        }
     return {
         "label": clean,
         "category": "mano_de_obra",
         "allowed_categories": {"mano_de_obra", "maquinaria", "fitosanitarios", "abono", "agua", "semillas"},
         "allow_income": False,
-        "keywords": [norm],
+        "keywords": tokens,
     }
 
 
@@ -389,9 +440,12 @@ def _build_voice_hints_prompt_block(hints: dict[str, Any] | None) -> str:
     if not hints:
         return ""
     lines: list[str] = []
+    crop = (hints.get("crop") or "").strip()
     labor = (hints.get("labor") or "").strip()
     parcel_name = (hints.get("parcel_name") or "").strip()
     hours = hints.get("hours")
+    if crop:
+        lines.append(f"- Cultivo habitual seleccionado: {crop}")
     if labor:
         lines.append(f"- Labor seleccionada: {labor}")
     if parcel_name:
