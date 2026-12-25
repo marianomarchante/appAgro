@@ -503,15 +503,12 @@ def build_cue_entry_payload_from_transaction(
 
     hours = float(tx.get("labor_hours") or 0.0)
     amount = float(tx.get("amount") or 0.0)
-    ai_notes = (tx.get("ai_notes") or "").strip()
 
     note_parts: list[str] = []
     if entry_type == "labor":
         note_parts.append(concept)
     if hours > 0:
         note_parts.append(f"Duración: {_fmt_num(hours)} h")
-    if ai_notes and ai_notes.lower() not in concept.lower():
-        note_parts.append(ai_notes)
 
     return {
         "entry_type": entry_type,
