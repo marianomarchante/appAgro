@@ -345,3 +345,42 @@ class CueEntry(Base):
     applicator: Mapped[CueApplicator | None] = relationship("CueApplicator")
     equipment: Mapped[CueEquipment | None] = relationship("CueEquipment")
 
+
+# ==============================================================================
+# PLANING MENSUAL DE LABORES Y TRATAMIENTOS (POR FINCA O GLOBAL)
+# ==============================================================================
+
+
+class PlannedTask(Base):
+    """Labor o tratamiento programado en el planing mensual de la empresa."""
+
+    __tablename__ = "planned_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    company_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    campaign_year: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    month: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    planned_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    task_kind: Mapped[str] = mapped_column(String(30), nullable=False, default="labor")
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    parcel_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("parcels.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    parcel_group_name: Mapped[str | None] = mapped_column(String(140), nullable=True)
+    estimated_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    product_or_detail: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pendiente")
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    parcel: Mapped[Parcel | None] = relationship("Parcel")
+
+

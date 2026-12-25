@@ -43,6 +43,12 @@ const HELP_BY_ROUTE: Record<string, HelpSectionInfo> = {
     script:
       "En el Cuaderno puedes llevar al día todas las labores del campo: tratamientos fitosanitarios, abonado, riegos, cosechas y podas. Puedes rellenar cada parte dictando por voz, haciendo una foto a la etiqueta del envase o con el formulario rápido, y si indicas el coste se apunta automáticamente en tus cuentas económicas. La aplicación controla los plazos de seguridad activos antes de recolectar, calcula el balance de nitrógeno, fósforo, potasio y agua por parcela, vigila la caducidad de carnés ROPO y revisiones ITEAF, y te permite imprimir en PDF o exportar a Excel y JSON.",
   },
+  "/planing": {
+    key: "planing",
+    title: "Planing mensual",
+    script:
+      "En Planing mensual puedes organizar de enero a diciembre todas las labores, tratamientos fitosanitarios, abonados, riegos y cosechas, tanto para una finca concreta como para la totalidad de tu explotación. Puedes ver los doce meses de un vistazo o entrar al detalle de un mes, añadir tareas indicando horas estimadas y producto, marcarlas como hechas con un toque, pedir sugerencias automáticas según tus cultivos e imprimir el calendario en papel o PDF.",
+  },
   "/estudios": {
     key: "estudios",
     title: "Estudio de cultivos",

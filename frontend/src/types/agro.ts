@@ -848,4 +848,54 @@ export interface CueExtractResponse {
   };
 }
 
+// ==============================================================================
+// PLANING MENSUAL DE LABORES Y TRATAMIENTOS
+// ==============================================================================
+
+export type PlannedTaskKind = "labor" | "tratamiento" | "abonado" | "riego" | "cosecha";
+export type PlannedTaskStatus = "pendiente" | "en_curso" | "hecha" | "cancelada";
+
+export interface PlannedTask {
+  id: number;
+  campaign_year: number;
+  month: number;
+  planned_day: number | null;
+  task_kind: PlannedTaskKind;
+  title: string;
+  parcel_id: number | null;
+  parcel_group_name: string | null;
+  scope: "finca" | "todas";
+  estimated_hours: number | null;
+  product_or_detail: string | null;
+  status: PlannedTaskStatus;
+  completed_at: string | null;
+  notes: string | null;
+  created_at: string | null;
+}
+
+export interface PlanningMonthSummary {
+  month: number;
+  label: string;
+  full_name: string;
+  total: number;
+  done: number;
+  pending: number;
+  labores: number;
+  tratamientos: number;
+  estimated_hours: number;
+}
+
+export interface PlanningOverviewResponse {
+  campaign_year: number;
+  available_years: number[];
+  tasks: PlannedTask[];
+  monthly_summary: PlanningMonthSummary[];
+  totals: {
+    total: number;
+    done: number;
+    pending: number;
+    estimated_hours: number;
+  };
+}
+
 

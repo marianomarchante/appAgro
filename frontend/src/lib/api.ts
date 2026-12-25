@@ -23,6 +23,10 @@ import type {
   Parcel,
   ParcelAgroProfileResponse,
   ParcelRainfallResponse,
+  PlannedTask,
+  PlannedTaskKind,
+  PlannedTaskStatus,
+  PlanningOverviewResponse,
   SigpacMunicipality,
   SigpacProvince,
   SigpacRecinto,
@@ -586,4 +590,72 @@ export const api = {
     a.remove();
     window.URL.revokeObjectURL(url);
   },
+
+  // Planing mensual de labores y tratamientos
+  planningOverview: (params?: {
+    year?: number;
+    parcel_group?: string;
+    include_global?: boolean;
+    task_kind?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.year) sp.set("year", String(params.year));
+    if (params?.parcel_group) sp.set("parcel_group", params.parcel_group);
+    if (params?.include_global !== undefined) {
+      sp.set("include_global", params.include_global ? "true" : "false");
+    }
+    if (params?.task_kind && params.task_kind !== "todos") {
+      sp.set("task_kind", params.task_kind);
+    }
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return request<PlanningOverviewResponse>(`/api/planning${qs}`);
+  },
+  planningCreate: (payload: {
+    campaign_year: number;
+    month: number;
+    planned_day?: number | null;
+    task_kind: PlannedTaskKind;
+    title: string;
+    parcel_id?: number | null;
+    parcel_group_name?: string | null;
+    estimated_hours?: number | null;
+    product_or_detail?: string | null;
+    status?: PlannedTaskStatus;
+    notes?: string | null;
+  }) =>
+    request<PlannedTask>("/api/planning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  planningUpdate: (
+    id: number,
+    payload: {
+      campaign_year?: number;
+      month?: number;
+      planned_day?: number | null;
+      task_kind?: PlannedTaskKind;
+      title?: string;
+      parcel_id?: number | null;
+      parcel_group_name?: string | null;
+      clear_parcel?: boolean;
+      estimated_hours?: number | null;
+      product_or_detail?: string | null;
+      status?: PlannedTaskStatus;
+      notes?: string | null;
+    }
+  ) =>
+    request<PlannedTask>(`/api/planning/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  planningDelete: (id: number) =>
+    request<void>(`/api/planning/${id}`, { method: "DELETE" }),
+  planningSuggest: (payload: { campaign_year: number; parcel_group_name?: string | null }) =>
+    request<{ created: number; campaign_year: number; message: string }>("/api/planning/suggest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
 };

@@ -755,6 +755,13 @@ export default function InicioPage() {
                   <ChevronRight className="w-5 h-5 shrink-0" />
                 </Link>
                 <Link
+                  href="/planing"
+                  className="min-h-[56px] px-4 rounded-2xl bg-sky-50 hover:bg-sky-100 border-2 border-sky-300 font-extrabold text-sm sm:text-base text-sky-900 flex items-center justify-between"
+                >
+                  <span>Planing mensual</span>
+                  <ChevronRight className="w-5 h-5 shrink-0" />
+                </Link>
+                <Link
                   href="/cuaderno"
                   className="min-h-[56px] px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 font-extrabold text-sm sm:text-base text-[#1E6B43] flex items-center justify-between"
                 >

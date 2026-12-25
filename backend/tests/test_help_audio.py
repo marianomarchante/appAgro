@@ -14,6 +14,7 @@ def test_all_app_options_have_help_audio_scripts():
         "buzon",
         "radiografia",
         "cuaderno",
+        "planing",
         "estudios",
         "simuladores",
         "precios",

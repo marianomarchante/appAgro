@@ -640,3 +640,46 @@ class CueEntryExtractedAI(BaseModel):
     notes: str = Field(default="", description="Resumen breve o aclaración para que el agricultor revise.")
 
 
+# ==============================================================================
+# PLANING MENSUAL DE LABORES Y TRATAMIENTOS
+# ==============================================================================
+
+PlannedTaskKind = Literal["labor", "tratamiento", "abonado", "riego", "cosecha"]
+PlannedTaskStatus = Literal["pendiente", "en_curso", "hecha", "cancelada"]
+
+
+class PlannedTaskCreate(BaseModel):
+    campaign_year: int = Field(..., ge=2020, le=2040)
+    month: int = Field(..., ge=1, le=12)
+    planned_day: int | None = Field(default=None, ge=1, le=31)
+    task_kind: PlannedTaskKind = "labor"
+    title: str = Field(..., min_length=2, max_length=180)
+    parcel_id: int | None = None
+    parcel_group_name: str | None = Field(default=None, max_length=140)
+    estimated_hours: float | None = Field(default=None, ge=0, le=1000)
+    product_or_detail: str | None = Field(default=None, max_length=200)
+    status: PlannedTaskStatus = "pendiente"
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class PlannedTaskUpdate(BaseModel):
+    campaign_year: int | None = Field(default=None, ge=2020, le=2040)
+    month: int | None = Field(default=None, ge=1, le=12)
+    planned_day: int | None = Field(default=None, ge=1, le=31)
+    task_kind: PlannedTaskKind | None = None
+    title: str | None = Field(default=None, min_length=2, max_length=180)
+    parcel_id: int | None = None
+    parcel_group_name: str | None = Field(default=None, max_length=140)
+    clear_parcel: bool = False
+    estimated_hours: float | None = Field(default=None, ge=0, le=1000)
+    product_or_detail: str | None = Field(default=None, max_length=200)
+    status: PlannedTaskStatus | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class PlanningSuggestRequest(BaseModel):
+    campaign_year: int = Field(..., ge=2020, le=2040)
+    parcel_group_name: str | None = Field(default=None, max_length=140)
+
+
+

@@ -19,6 +19,7 @@ from app.models.models import (
     CueEquipment,
     FarmProfile,
     Parcel,
+    PlannedTask,
     SimulationRecord,
     Transaction,
     User,
@@ -51,6 +52,9 @@ from app.schemas.schemas import (
     ParcelGroupRenameRequest,
     ParcelOut,
     ParcelUpdate,
+    PlannedTaskCreate,
+    PlannedTaskUpdate,
+    PlanningSuggestRequest,
     SimulationExplainRequest,
     SimulationExplainResponse,
     TextIngestRequest,
@@ -103,6 +107,10 @@ from app.services.weather_service import (
 from app.services.help_audio_service import (
     get_or_generate_help_audio,
     list_help_sections,
+)
+from app.services.planning_service import (
+    build_planning_summary,
+    suggest_seasonal_tasks_for_crop,
 )
 from app.services.agro_environment import (
     SOIL_TEXTURE_LABELS,
@@ -2835,5 +2843,315 @@ def cue_export_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ==============================================================================
+# PLANING MENSUAL DE LABORES Y TRATAMIENTOS (POR FINCA O GLOBAL)
+# ==============================================================================
+
+
+def _planned_task_to_dict(t: PlannedTask) -> dict[str, Any]:
+    group_name = (t.parcel_group_name or (t.parcel.name if t.parcel else None) or "").strip() or None
+    return {
+        "id": t.id,
+        "campaign_year": t.campaign_year,
+        "month": t.month,
+        "planned_day": t.planned_day,
+        "task_kind": t.task_kind,
+        "title": t.title,
+        "parcel_id": t.parcel_id,
+        "parcel_group_name": group_name,
+        "scope": "finca" if group_name else "todas",
+        "estimated_hours": t.estimated_hours,
+        "product_or_detail": t.product_or_detail,
+        "status": t.status,
+        "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+        "notes": t.notes,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+    }
+
+
+@router.get("/planning")
+def get_planning_overview(
+    year: int | None = Query(default=None, ge=2020, le=2040),
+    parcel_group: str | None = Query(default=None, max_length=140),
+    include_global: bool = Query(default=True),
+    task_kind: str | None = Query(default=None, max_length=30),
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    target_year = year or date.today().year
+    q = (
+        db.query(PlannedTask)
+        .options(joinedload(PlannedTask.parcel))
+        .filter(
+            PlannedTask.company_id == company.id,
+            PlannedTask.campaign_year == target_year,
+        )
+    )
+    if task_kind and task_kind != "todos":
+        q = q.filter(PlannedTask.task_kind == task_kind)
+
+    rows = q.order_by(
+        PlannedTask.month.asc(),
+        PlannedTask.planned_day.asc().nullslast(),
+        PlannedTask.id.asc(),
+    ).all()
+
+    tasks = [_planned_task_to_dict(r) for r in rows]
+
+    filter_group = (parcel_group or "").strip().lower()
+    if filter_group:
+        if filter_group == "__global__":
+            tasks = [t for t in tasks if t["scope"] == "todas"]
+        else:
+            tasks = [
+                t
+                for t in tasks
+                if (t["parcel_group_name"] or "").strip().lower() == filter_group
+                or (include_global and t["scope"] == "todas")
+            ]
+
+    summary = build_planning_summary(tasks)
+    cur_year = date.today().year
+    available_years = sorted({cur_year - 1, cur_year, cur_year + 1, cur_year + 2, target_year})
+
+    return {
+        "campaign_year": target_year,
+        "available_years": available_years,
+        "tasks": tasks,
+        **summary,
+    }
+
+
+@router.post("/planning", status_code=status.HTTP_201_CREATED)
+def create_planned_task(
+    payload: PlannedTaskCreate,
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    parcel: Parcel | None = None
+    if payload.parcel_id is not None:
+        parcel = (
+            db.query(Parcel)
+            .filter(Parcel.id == payload.parcel_id, Parcel.company_id == company.id)
+            .first()
+        )
+        if not parcel:
+            raise HTTPException(status_code=404, detail="Parcela no encontrada en esta empresa.")
+
+    group_name = (payload.parcel_group_name or (parcel.name if parcel else "") or "").strip() or None
+    if group_name and parcel is None:
+        matched = (
+            db.query(Parcel)
+            .filter(
+                Parcel.company_id == company.id,
+                func.lower(Parcel.name) == group_name.lower(),
+            )
+            .first()
+        )
+        if matched:
+            parcel = matched
+
+    now_dt = datetime.now() if payload.status == "hecha" else None
+    task = PlannedTask(
+        company_id=company.id,
+        campaign_year=payload.campaign_year,
+        month=payload.month,
+        planned_day=payload.planned_day,
+        task_kind=payload.task_kind,
+        title=payload.title.strip(),
+        parcel_id=parcel.id if parcel else None,
+        parcel_group_name=group_name,
+        estimated_hours=round(float(payload.estimated_hours), 2) if payload.estimated_hours is not None else None,
+        product_or_detail=(payload.product_or_detail or "").strip() or None,
+        status=payload.status,
+        completed_at=now_dt,
+        notes=(payload.notes or "").strip() or None,
+    )
+    db.add(task)
+    db.commit()
+    full = (
+        db.query(PlannedTask)
+        .options(joinedload(PlannedTask.parcel))
+        .filter(PlannedTask.id == task.id)
+        .first()
+    )
+    assert full is not None
+    return _planned_task_to_dict(full)
+
+
+@router.put("/planning/{task_id}")
+def update_planned_task(
+    task_id: int,
+    payload: PlannedTaskUpdate,
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    task = (
+        db.query(PlannedTask)
+        .filter(PlannedTask.id == task_id, PlannedTask.company_id == company.id)
+        .first()
+    )
+    if not task:
+        raise HTTPException(status_code=404, detail="Tarea planificada no encontrada.")
+
+    data = payload.model_dump(exclude_unset=True)
+    clear_parcel = bool(data.pop("clear_parcel", False))
+
+    if clear_parcel:
+        task.parcel_id = None
+        task.parcel_group_name = None
+    else:
+        if "parcel_id" in data:
+            pid = data["parcel_id"]
+            if pid is None:
+                task.parcel_id = None
+            else:
+                parcel = (
+                    db.query(Parcel)
+                    .filter(Parcel.id == pid, Parcel.company_id == company.id)
+                    .first()
+                )
+                if not parcel:
+                    raise HTTPException(status_code=404, detail="Parcela no encontrada en esta empresa.")
+                task.parcel_id = parcel.id
+                if "parcel_group_name" not in data:
+                    task.parcel_group_name = parcel.name.strip()
+
+        if "parcel_group_name" in data:
+            gname = (data["parcel_group_name"] or "").strip() or None
+            task.parcel_group_name = gname
+            if gname is None:
+                task.parcel_id = None
+
+    for field in ("campaign_year", "month", "planned_day", "task_kind", "estimated_hours"):
+        if field in data:
+            setattr(task, field, data[field])
+
+    if "title" in data and data["title"] is not None:
+        task.title = data["title"].strip()
+    if "product_or_detail" in data:
+        task.product_or_detail = (data["product_or_detail"] or "").strip() or None
+    if "notes" in data:
+        task.notes = (data["notes"] or "").strip() or None
+    if "status" in data and data["status"] is not None:
+        new_status = data["status"]
+        if new_status == "hecha" and task.status != "hecha":
+            task.completed_at = datetime.now()
+        elif new_status != "hecha":
+            task.completed_at = None
+        task.status = new_status
+
+    db.commit()
+    full = (
+        db.query(PlannedTask)
+        .options(joinedload(PlannedTask.parcel))
+        .filter(PlannedTask.id == task.id)
+        .first()
+    )
+    assert full is not None
+    return _planned_task_to_dict(full)
+
+
+@router.delete("/planning/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_planned_task(
+    task_id: int,
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> None:
+    task = (
+        db.query(PlannedTask)
+        .filter(PlannedTask.id == task_id, PlannedTask.company_id == company.id)
+        .first()
+    )
+    if not task:
+        raise HTTPException(status_code=404, detail="Tarea planificada no encontrada.")
+    db.delete(task)
+    db.commit()
+
+
+@router.post("/planning/suggest")
+def suggest_planning_for_company(
+    payload: PlanningSuggestRequest,
+    company: Company = Depends(get_active_company),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Genera un planing mensual base según los cultivos reales de la finca o de toda la explotación."""
+    parcels = db.query(Parcel).filter(Parcel.company_id == company.id).order_by(Parcel.id.asc()).all()
+    if not parcels:
+        raise HTTPException(
+            status_code=400,
+            detail="Añade primero al menos una finca en «Explotación» para sugerir un planing según tus cultivos.",
+        )
+
+    # Agrupar fincas por nombre identificativo para no duplicar tareas en recintos del mismo grupo
+    grouped: dict[str, tuple[Parcel, str]] = {}
+    for p in parcels:
+        clean_name = p.name.strip()
+        key = clean_name.lower()
+        if key not in grouped:
+            grouped[key] = (p, clean_name)
+
+    target_filter = (payload.parcel_group_name or "").strip().lower()
+    if target_filter and target_filter != "__global__":
+        if target_filter not in grouped:
+            raise HTTPException(status_code=404, detail="Finca no encontrada para generar sugerencias.")
+        targets = [grouped[target_filter]]
+    else:
+        targets = list(grouped.values())
+
+    existing_rows = (
+        db.query(PlannedTask)
+        .filter(
+            PlannedTask.company_id == company.id,
+            PlannedTask.campaign_year == payload.campaign_year,
+        )
+        .all()
+    )
+    existing_keys = {
+        (
+            r.month,
+            (r.parcel_group_name or "").strip().lower(),
+            r.title.strip().lower(),
+        )
+        for r in existing_rows
+    }
+
+    created_count = 0
+    for rep_parcel, group_name in targets:
+        suggestions = suggest_seasonal_tasks_for_crop(rep_parcel.crop_type)
+        for s in suggestions:
+            dedupe_key = (int(s["month"]), group_name.lower(), str(s["title"]).strip().lower())
+            if dedupe_key in existing_keys:
+                continue
+            existing_keys.add(dedupe_key)
+            db.add(
+                PlannedTask(
+                    company_id=company.id,
+                    campaign_year=payload.campaign_year,
+                    month=int(s["month"]),
+                    task_kind=str(s["task_kind"]),
+                    title=str(s["title"]),
+                    parcel_id=rep_parcel.id,
+                    parcel_group_name=group_name,
+                    estimated_hours=float(s["estimated_hours"]) if s.get("estimated_hours") else None,
+                    product_or_detail=str(s["product_or_detail"]) if s.get("product_or_detail") else None,
+                    status="pendiente",
+                    notes=f"Sugerencia orientativa para {rep_parcel.crop_type}. Ajústala a tu finca.",
+                )
+            )
+            created_count += 1
+
+    db.commit()
+    return {
+        "created": created_count,
+        "campaign_year": payload.campaign_year,
+        "message": (
+            f"Se han añadido {created_count} labores y tratamientos orientativos al planing de {payload.campaign_year}."
+            if created_count > 0
+            else f"Tu planing de {payload.campaign_year} ya tenía todas las sugerencias cargadas."
+        ),
+    }
 
 
