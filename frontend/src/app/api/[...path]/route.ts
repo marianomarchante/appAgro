@@ -18,6 +18,7 @@ async function proxyRequest(
   const forwardHeaders = [
     "content-type",
     "accept",
+    "range",
     "authorization",
     "cookie",
     "x-company-id",
@@ -49,13 +50,19 @@ async function proxyRequest(
     });
 
     const responseHeaders = new Headers();
-    const contentType = upstream.headers.get("content-type");
-    if (contentType) {
-      responseHeaders.set("content-type", contentType);
-    }
-    const contentDisposition = upstream.headers.get("content-disposition");
-    if (contentDisposition) {
-      responseHeaders.set("content-disposition", contentDisposition);
+    const passthroughResponseHeaders = [
+      "content-type",
+      "content-disposition",
+      "content-length",
+      "accept-ranges",
+      "content-range",
+      "cache-control",
+    ];
+    for (const hName of passthroughResponseHeaders) {
+      const val = upstream.headers.get(hName);
+      if (val) {
+        responseHeaders.set(hName, val);
+      }
     }
 
     // Reenviar cookies HttpOnly (agro_session) de login/logout/setup al navegador

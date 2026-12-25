@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -15,9 +15,15 @@ import {
   Shield,
   Sprout,
   TrendingUp,
+  Volume2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
+import {
+  SectionAudioHelpBar,
+  type SectionAudioHelpHandle,
+  getHelpSectionForPath,
+} from "@/components/SectionAudioHelp";
 import type { HealthResponse } from "@/types/agro";
 
 const NAV_ITEMS = [
@@ -34,6 +40,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, activeCompany, availableCompanies, loading, switchCompany, logout } = useAuth();
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpPlaying, setHelpPlaying] = useState(false);
+  const helpAudioRef = useRef<SectionAudioHelpHandle | null>(null);
+
+  useEffect(() => {
+    helpAudioRef.current?.stop();
+    setHelpOpen(false);
+    setHelpPlaying(false);
+  }, [pathname]);
+
+  function handleToggleHelp() {
+    if (helpOpen) {
+      helpAudioRef.current?.stop();
+      setHelpOpen(false);
+    } else {
+      setHelpOpen(true);
+      helpAudioRef.current?.playNow();
+    }
+  }
 
   useEffect(() => {
     api
@@ -56,6 +81,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+
+  const currentHelp = getHelpSectionForPath(pathname);
 
   return (
     <div className="min-h-screen flex flex-col pb-24 md:pb-10">
@@ -151,6 +178,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <button
               type="button"
+              onClick={handleToggleHelp}
+              aria-label={`Escuchar ayuda de ${currentHelp.title}`}
+              title={`Ayuda por audio: ${currentHelp.title}`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 text-xs font-black cursor-pointer transition-colors ${
+                helpOpen
+                  ? "bg-[#F2C94C] text-[#381132] border-[#F2C94C]"
+                  : "bg-[#381132] hover:bg-[#5E2355] text-[#F2C94C] border-[#F2C94C]/60"
+              }`}
+            >
+              <Volume2 className={`w-4 h-4 ${helpPlaying ? "animate-pulse" : ""}`} />
+              <span>{helpPlaying ? "Escuchando" : "Ayuda"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={logout}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#381132] hover:bg-red-900 border border-purple-400/30 text-white text-xs font-extrabold cursor-pointer"
               title="Cerrar sesión"
@@ -161,6 +203,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
+
+      <SectionAudioHelpBar
+        ref={helpAudioRef}
+        pathname={pathname}
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        onPlayingChange={setHelpPlaying}
+      />
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">{children}</main>
 

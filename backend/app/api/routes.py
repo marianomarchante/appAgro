@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session, joinedload
 
@@ -98,6 +99,10 @@ from app.services.weather_service import (
     geocode_municipality,
     get_agricultural_forecast,
     get_parcel_rainfall_history,
+)
+from app.services.help_audio_service import (
+    get_or_generate_help_audio,
+    list_help_sections,
 )
 from app.services.agro_environment import (
     SOIL_TEXTURE_LABELS,
@@ -335,6 +340,44 @@ def health_check() -> dict[str, Any]:
             "pro": settings.gemini_model_pro,
         },
     }
+
+
+# ==============================================================================
+# AYUDA POR AUDIO PARA CADA SECCIÓN DE LA APP (CACHÉ PERSISTENTE EN DISCO)
+# ==============================================================================
+
+
+@router.get("/help/sections")
+def get_help_sections(
+    _current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    return list_help_sections()
+
+
+@router.get("/help/audio/{section_key}")
+def get_help_audio(
+    section_key: str,
+    _current_user: User = Depends(get_current_user),
+) -> FileResponse:
+    try:
+        audio_path = get_or_generate_help_audio(section_key)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Sección de ayuda no encontrada.") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Error generando audio de ayuda para '%s': %s", section_key, exc)
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo generar el mensaje de audio de ayuda en este momento.",
+        ) from exc
+
+    return FileResponse(
+        path=audio_path,
+        media_type="audio/wav",
+        filename=f"ayuda-{section_key}.wav",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 # ==============================================================================
