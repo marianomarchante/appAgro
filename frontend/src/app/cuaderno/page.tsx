@@ -535,7 +535,7 @@ export default function CuadernoDigitalPage() {
             Cuaderno Digital de Explotación (CUE)
           </h2>
           <p className="text-sm sm:text-base text-stone-700 font-semibold mt-1">
-            Compatible con el Anexo V del SIEX · Fitosanitarios, abonado N-P-K, riegos y cosecha con dictado por voz o foto.
+            Compatible con el Anexo V del SIEX · Fitosanitarios, abonado N-P-K, riegos, cosechas y labores con dictado por voz o foto.
           </p>
         </div>
 
@@ -622,22 +622,35 @@ export default function CuadernoDigitalPage() {
       {/* Resumen de contadores + alertas legales */}
       {data && (
         <section className="space-y-3 no-print">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             {[
-              { l: "Fitosanitarios", v: data.dashboard.counts.fitosanitario || 0, c: "text-[#4A1942]" },
-              { l: "Abonados", v: data.dashboard.counts.fertilizacion || 0, c: "text-[#1E6B43]" },
-              { l: "Riegos", v: data.dashboard.counts.riego || 0, c: "text-blue-700" },
-              { l: "Cosechas", v: data.dashboard.counts.cosecha || 0, c: "text-amber-700" },
-              { l: "Total campaña", v: data.dashboard.counts.total || 0, c: "text-stone-950" },
-            ].map((k) => (
-              <div
-                key={k.l}
-                className="bg-white border-2 border-[#DFD6CC] rounded-2xl p-3 text-center"
-              >
-                <p className="text-[11px] font-extrabold uppercase text-stone-600">{k.l}</p>
-                <p className={`text-2xl font-black mt-0.5 ${k.c}`}>{k.v}</p>
-              </div>
-            ))}
+              { l: "Fitosanitarios", v: data.dashboard.counts.fitosanitario || 0, c: "text-[#4A1942]", fk: "fitosanitario" },
+              { l: "Abonados", v: data.dashboard.counts.fertilizacion || 0, c: "text-[#1E6B43]", fk: "fertilizacion" },
+              { l: "Riegos", v: data.dashboard.counts.riego || 0, c: "text-blue-700", fk: "riego" },
+              { l: "Cosechas", v: data.dashboard.counts.cosecha || 0, c: "text-amber-700", fk: "cosecha" },
+              { l: "Labores", v: data.dashboard.counts.labor || 0, c: "text-[#7A2E6A]", fk: "labor" },
+              { l: "Total campaña", v: data.dashboard.counts.total || 0, c: "text-stone-950", fk: "todos" },
+            ].map((k) => {
+              const isActive = activeTab === "registros" && filterType === k.fk;
+              return (
+                <button
+                  key={k.l}
+                  type="button"
+                  onClick={() => {
+                    setFilterType(k.fk);
+                    setActiveTab("registros");
+                  }}
+                  className={`bg-white border-2 rounded-2xl p-3 text-center cursor-pointer transition-colors ${
+                    isActive
+                      ? "border-[#4A1942] bg-[#FAF8F5] shadow-sm"
+                      : "border-[#DFD6CC] hover:border-[#4A1942]/50 hover:bg-[#FAF8F5]"
+                  }`}
+                >
+                  <p className="text-[11px] font-extrabold uppercase text-stone-600">{k.l}</p>
+                  <p className={`text-2xl font-black mt-0.5 ${k.c}`}>{k.v}</p>
+                </button>
+              );
+            })}
           </div>
 
           {data.dashboard.alerts.length > 0 && (
@@ -1874,10 +1887,14 @@ export default function CuadernoDigitalPage() {
                   </td>
                   <td className="border border-black p-1">
                     {e.entry_type === "riego"
-                      ? `${e.water_m3_ha} m³/ha`
+                      ? e.water_m3_ha != null
+                        ? `${e.water_m3_ha} m³/ha`
+                        : "—"
                       : e.entry_type === "cosecha"
-                      ? `${e.harvest_kg} kg`
-                      : e.dose_value
+                      ? e.harvest_kg != null
+                        ? `${e.harvest_kg} kg`
+                        : "—"
+                      : e.dose_value != null
                       ? `${e.dose_value} ${e.dose_unit || ""}`
                       : "—"}
                   </td>
