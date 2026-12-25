@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -65,6 +66,14 @@ function HomeWeatherIcon({
 
 const COMMON_LABORS = ["Arado", "Tratamiento", "Poda", "Sarmentar", "Recolectar"] as const;
 
+const LABOR_TO_CATEGORY: Record<string, string> = {
+  Arado: "maquinaria",
+  Tratamiento: "fitosanitarios",
+  Poda: "mano_de_obra",
+  Sarmentar: "mano_de_obra",
+  Recolectar: "mano_de_obra",
+};
+
 const HALF_HOUR_OPTIONS: number[] = Array.from({ length: 32 }, (_, idx) => (idx + 1) * 0.5);
 
 function formatHalfHourOption(hours: number): string {
@@ -91,18 +100,20 @@ export default function InicioPage() {
   const [question, setQuestion] = useState("");
   const [updatingApp, setUpdatingApp] = useState(false);
 
-  // Refuerzos desplegables para "Hablar nota" (labor, finca agrupada y horas en tramos de 0,5 h)
+  // Refuerzos desplegables para "Cuéntame.." (labor, finca agrupada y horas en tramos de 0,5 h)
   const [selectedLabor, setSelectedLabor] = useState<string>("");
   const [selectedFarmKey, setSelectedFarmKey] = useState<string>("");
   const [selectedHours, setSelectedHours] = useState<string>("");
+  const [savingDirect, setSavingDirect] = useState(false);
 
-  // Grabación "Hablar nota" idéntica a Contar
+  // Grabación "Cuéntame.." idéntica a Contar
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [voiceBusy, setVoiceBusy] = useState<string | null>(null);
   const [voiceFeedback, setVoiceFeedback] = useState<{
     type: "success" | "warning" | "error";
     text: string;
+    confirmed?: boolean;
   } | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmationModalData | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -312,6 +323,61 @@ export default function InicioPage() {
     }
   }
 
+  async function handleDirectSave() {
+    if (savingDirect || voiceBusy || recording) return;
+    const count =
+      (selectedLabor ? 1 : 0) + (selectedFarm ? 1 : 0) + (selectedHours ? 1 : 0);
+    if (count < 2) return;
+
+    const parsedHours = selectedHours ? Number(selectedHours) : null;
+    const validHours =
+      parsedHours && Number.isFinite(parsedHours) && parsedHours > 0 ? parsedHours : null;
+
+    const concept = selectedLabor
+      ? selectedFarm
+        ? `${selectedLabor} en ${selectedFarm.name}`
+        : selectedLabor
+      : selectedFarm
+      ? `Labor en ${selectedFarm.name}`
+      : "Labor agrícola";
+
+    const category = (selectedLabor && LABOR_TO_CATEGORY[selectedLabor]) || "mano_de_obra";
+
+    setSavingDirect(true);
+    setVoiceFeedback(null);
+    try {
+      await api.createTransaction({
+        tx_date: new Date().toISOString().slice(0, 10),
+        concept,
+        tx_type: "gasto",
+        category,
+        amount: 0,
+        parcel_id: selectedFarm ? selectedFarm.parcelId : null,
+        status: "confirmado",
+        source: "manual",
+        is_estimated: false,
+        labor_hours: validHours,
+      });
+
+      const summaryText = validHours
+        ? `Guardado directamente: ${concept} (${formatHalfHourOption(validHours)}).`
+        : `Guardado directamente: ${concept}.`;
+
+      setVoiceFeedback({ type: "success", text: summaryText, confirmed: true });
+      setSelectedLabor("");
+      setSelectedFarmKey("");
+      setSelectedHours("");
+      api.getOverview().then(setOverview).catch(() => {});
+    } catch (err) {
+      setVoiceFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "No se pudo guardar el registro.",
+      });
+    } finally {
+      setSavingDirect(false);
+    }
+  }
+
   function handleAskSubmit(e: React.FormEvent) {
     e.preventDefault();
     const q = question.trim();
@@ -329,7 +395,17 @@ export default function InicioPage() {
   const pendingCount = overview?.pending_inbox_count || 0;
   const todayForecast = weather?.daily?.[0];
 
-  const hasVoiceHints = Boolean(selectedLabor || selectedFarm || selectedHours);
+  const selectedDropdownCount =
+    (selectedLabor ? 1 : 0) + (selectedFarm ? 1 : 0) + (selectedHours ? 1 : 0);
+  const hasVoiceHints = selectedDropdownCount > 0;
+  const canDirectSave = selectedDropdownCount >= 2;
+  const directSaveLabel = [
+    selectedLabor || null,
+    selectedFarm ? selectedFarm.name : null,
+    selectedHours ? formatHalfHourOption(Number(selectedHours)) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -491,11 +567,11 @@ export default function InicioPage() {
                     </select>
                   </div>
 
-                  {/* Centro: Botón Hablar nota */}
+                  {/* Centro: Botón Cuéntame.. */}
                   <button
                     type="button"
                     onClick={recording ? stopRecording : startRecording}
-                    disabled={Boolean(voiceBusy)}
+                    disabled={Boolean(voiceBusy) || savingDirect}
                     className={`w-full min-h-[96px] p-4 rounded-2xl border-2 text-left flex flex-col justify-between shadow-sm cursor-pointer disabled:opacity-60 ${
                       recording
                         ? "bg-[#B91C1C] text-white border-red-900 animate-pulse"
@@ -515,7 +591,7 @@ export default function InicioPage() {
                       </span>
                     </div>
                     <p className="text-lg font-extrabold mt-2">
-                      {recording ? "Enviar voz" : "Hablar nota"}
+                      {recording ? "Enviar voz" : "Cuéntame.."}
                     </p>
                   </button>
 
@@ -572,20 +648,34 @@ export default function InicioPage() {
                   </div>
                 </div>
 
+                {canDirectSave && (
+                  <button
+                    type="button"
+                    onClick={handleDirectSave}
+                    disabled={savingDirect || Boolean(voiceBusy) || recording}
+                    className="w-full min-h-[54px] px-5 rounded-2xl bg-[#1E6B43] hover:bg-[#165334] text-white border-2 border-[#14472D] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors disabled:opacity-60"
+                  >
+                    {savingDirect ? (
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    ) : (
+                      <Check className="w-5 h-5 shrink-0" />
+                    )}
+                    <span>
+                      {savingDirect
+                        ? "Guardando registro..."
+                        : `Guardar registro directamente (${directSaveLabel})`}
+                    </span>
+                  </button>
+                )}
+
                 {hasVoiceHints && (
                   <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#FEF9E7] border border-[#E5C158] text-xs font-bold text-stone-800">
                     <span>
                       Refuerzo activo:{" "}
-                      <strong className="text-[#4A1942]">
-                        {[
-                          selectedLabor || null,
-                          selectedFarm ? selectedFarm.name : null,
-                          selectedHours ? formatHalfHourOption(Number(selectedHours)) : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </strong>{" "}
-                      (prevalecerá si el audio no se entiende bien).
+                      <strong className="text-[#4A1942]">{directSaveLabel}</strong>{" "}
+                      {canDirectSave
+                        ? "(puedes guardarlo directamente o dictar más detalles)."
+                        : "(prevalecerá si el audio no se entiende bien)."}
                     </span>
                     <button
                       type="button"
@@ -635,12 +725,21 @@ export default function InicioPage() {
                       {voiceFeedback.text}
                     </span>
                     {voiceFeedback.type !== "error" && (
-                      <Link
-                        href="/buzon"
-                        className="text-xs font-black text-[#4A1942] underline shrink-0"
-                      >
-                        Confirmar en Contar →
-                      </Link>
+                      voiceFeedback.confirmed ? (
+                        <Link
+                          href="/radiografia"
+                          className="text-xs font-black text-[#1E6B43] underline shrink-0"
+                        >
+                          Ver en Explotación →
+                        </Link>
+                      ) : (
+                        <Link
+                          href="/buzon"
+                          className="text-xs font-black text-[#4A1942] underline shrink-0"
+                        >
+                          Confirmar en Contar →
+                        </Link>
+                      )
                     )}
                   </div>
                 )}

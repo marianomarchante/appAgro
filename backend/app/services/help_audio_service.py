@@ -42,9 +42,10 @@ HELP_SECTIONS: dict[str, dict[str, str]] = {
             "Bienvenido a la pantalla de Inicio de AgroCopiloto. "
             "Aquí ves de un vistazo el tiempo actual en tu explotación, el semáforo para saber si es buen momento "
             "para sulfatar y las hectáreas totales. "
-            "En el centro tienes el botón Hablar nota, acompañado de los desplegables de labor, finca y horas "
+            "En el centro tienes el botón Cuéntame, acompañado de los desplegables de labor, finca y horas "
             "en tramos de media hora: selecciónalos antes de dictar para asegurar que el apunte se guarda "
-            "exactamente en la labor y la finca correctas. "
+            "exactamente en la labor y la finca correctas, o si eliges al menos dos desplegables, pulsa el botón "
+            "verde para guardar el registro directamente sin confirmación. "
             "Debajo tienes accesos rápidos a todas las secciones y la barra inferior para preguntar cualquier "
             "duda sobre tu explotación."
         ),
