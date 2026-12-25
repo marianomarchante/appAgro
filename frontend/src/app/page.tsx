@@ -125,6 +125,7 @@ const CROP_LABORS: Record<HomeCropKey, CropLaborOption[]> = {
     { label: "Riego / Fertirrigación", category: "agua" },
     { label: "Tratamiento fitosanitario", category: "fitosanitarios" },
     { label: "Poda", category: "mano_de_obra" },
+    { label: "Recogida de restos de poda", category: "mano_de_obra" },
     { label: "Abonado / Foliar", category: "abono" },
     { label: "Recolección pistacho", category: "mano_de_obra" },
     { label: "Picado de restos de poda", category: "maquinaria" },
