@@ -219,6 +219,13 @@ function formatHalfHourOption(hours: number): string {
     : `${hours.toFixed(1).replace(".", ",")} h`;
 }
 
+function getLocalTimeGreeting(date = new Date()): string {
+  const hour = date.getHours();
+  if (hour >= 6 && hour < 14) return "Buenos días";
+  if (hour >= 14 && hour < 21) return "Buenas tardes";
+  return "Buenas noches";
+}
+
 interface GroupedFarmOption {
   key: string;
   name: string;
@@ -238,6 +245,7 @@ export default function InicioPage() {
   const [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState("");
   const [updatingApp, setUpdatingApp] = useState(false);
+  const [greeting, setGreeting] = useState<string>("Buenos días");
 
   // Refuerzos desplegables para "Cuéntame.." (cultivo recordado, labor según cultivo, finca y horas)
   const [selectedCrop, setSelectedCrop] = useState<HomeCropKey>("vid");
@@ -353,7 +361,10 @@ export default function InicioPage() {
   }, []);
 
   useEffect(() => {
+    setGreeting(getLocalTimeGreeting());
+    const id = setInterval(() => setGreeting(getLocalTimeGreeting()), 60_000);
     return () => {
+      clearInterval(id);
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
@@ -650,7 +661,7 @@ export default function InicioPage() {
           <div>
             <p className="text-sm font-extrabold text-[#4A1942]">AgroCopiloto</p>
             <h2 className="text-3xl sm:text-4xl font-black text-stone-950 tracking-tight">
-              Buenos días, {farmerName}
+              {greeting}, {farmerName}
             </h2>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
