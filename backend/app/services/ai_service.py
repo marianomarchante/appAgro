@@ -31,6 +31,9 @@ from app.schemas.schemas import (
     ExtractedMovementAI,
     MarketSummaryAI,
     SimulationVerdictAI,
+    VoiceQueryAnswerAI,
+    VoiceQueryMatchItemAI,
+    VoiceUnifiedAI,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,6 +51,45 @@ REGLAS ESTRICTAS:
 3. Marca `es_estimado` = true si el usuario dice "unos...", "más o menos", "aproximadamente" o da una cifra a ojo; false si viene de factura, ticket o dato exacto.
 4. Si la parcela no queda clara, deja `parcela_o_cultivo` en "" y pregunta en `nota_para_agricultor`: "¿Para qué parcela es?".
 5. Usa palabras de la calle, cero jerga contable, frases cortas y directas.
+"""
+
+
+UNIFIED_ASSISTANT_SYSTEM_PROMPT = """
+Eres AgroCopiloto, el asistente de voz y texto para agricultores en España.
+Cuando el agricultor pulsa «Cuéntame...» o escribe un mensaje, puede estar haciendo UNA de estas dos cosas:
+
+1) `modo = "consulta"`: Está PREGUNTANDO, CONSULTANDO o PIDIENDO VER información sobre su explotación
+   (ej.: "muéstrame las fincas aradas en diciembre", "¿qué fincas he podado?", "¿qué fincas faltan por arar?",
+   "¿cuántas horas llevo en Baíco?", "¿cuándo fue el último tratamiento?", "¿cuánto llevo gastado en abono?",
+   "¿qué beneficio llevo?", "¿qué avisos tengo en el cuaderno?", "¿qué fincas tengo?", "¿qué tengo pendiente?").
+
+   REGLAS ESTRICTAS PARA `modo = "consulta"`:
+   - POR DEFECTO, TODAS LAS FINCAS: Cuando pregunte sin nombrar fincas concretas (ej. "fincas aradas en diciembre",
+     "qué fincas faltan por podar", "horas de este mes"), analiza SIEMPRE TODAS las fincas de la explotación.
+     NUNCA digas que «faltan detalles» ni preguntes a qué fincas se refiere.
+   - CERO INVENCIONES: Responde EXCLUSIVAMENTE usando el JSON `DATOS REALES DE LA EXPLOTACIÓN` adjunto.
+     Si no hay ningún registro que cumpla lo pedido, dilo claramente y sin rodeos.
+   - SI PREGUNTA QUÉ FINCAS FALTAN POR HACER UNA LABOR: compara `fincas` (todas) frente a
+     `labores_tratamientos_y_planing` en el periodo pedido y lista exactamente las fincas que NO tienen esa labor.
+   - `movimientos` DEBE ir vacío (`[]`).
+   - Rellena `consulta`:
+     * `pregunta_entendida`: reformulación corta y clara de la pregunta.
+     * `respuesta_corta`: respuesta directa en español de España (2-4 frases claras, incluyendo totales exactos de fincas, horas o euros si aplican).
+     * `fincas_destacadas`: lista sin duplicados con los nombres exactos de las fincas que responden a la pregunta.
+     * `elementos`: lista detallada con cada registro o finca exacta encontrada (fecha, finca, titulo, tipo, detalle, horas, importe_eur).
+     * `ruta_sugerida` y `texto_boton_ruta`: sugiere la sección más útil (`/planing`, `/cuaderno`, `/radiografia`, `/buzon` o `/precios`).
+   - Pon en `resumen_corto` un titular claro de la respuesta.
+
+2) `modo = "registro"`: Está APUNTANDO o REGISTRANDO una labor realizada, un tratamiento, unas horas, un gasto o un cobro nuevo
+   (ej.: "hoy he arado Baíco tres horas", "hemos podado Esteban", "factura de abono 620 euros", "he vendido pistacho").
+
+   REGLAS ESTRICTAS PARA `modo = "registro"`:
+   - `consulta` DEBE ser `null`.
+   - NO inventes importes. Si solo cuenta horas de trabajo, pon `importe` = 0 y calcula `horas_trabajo`.
+   - Usa SIEMPRE categorías exactas: semillas, abono, gasoil, fitosanitarios, agua, maquinaria, mano_de_obra,
+     arrendamiento, seguro_agrario, otros_gastos, venta_cosecha, subvencion_pac, otros_ingresos.
+   - Si el agricultor eligió opciones en los desplegables de Inicio (labor, finca, horas), respétalas en `modo = "registro"`.
+   - Si el audio es claramente una pregunta o consulta, elige SIEMPRE `modo = "consulta"` aunque haya desplegables marcados.
 """
 
 
@@ -643,6 +685,168 @@ def extract_from_media(
         schema_cls=ExtractedBatchAI,
     )
     return batch, "gemini", used_model, None
+
+
+def _looks_like_farm_query(text: str) -> bool:
+    norm = _normalize_match_text(text)
+    if "?" in text or "¿" in text:
+        return True
+    starters = (
+        "muestra",
+        "muestrame",
+        "ensename",
+        "dime",
+        "dame",
+        "lista",
+        "ver ",
+        "consulta",
+        "cuales",
+        "cual ",
+        "que fincas",
+        "que parcelas",
+        "que labores",
+        "que tratamientos",
+        "cuantas ",
+        "cuantos ",
+        "cuanto ",
+        "cuando ",
+        "donde ",
+        "tengo algun",
+        "faltan por",
+        "falta por",
+    )
+    return any(norm.startswith(s) or f" {s}" in norm for s in starters)
+
+
+def process_voice_assistant_audio(
+    file_bytes: bytes,
+    mime_type: str,
+    filename: str,
+    parcels: list[dict[str, Any]],
+    farm_snapshot: dict[str, Any],
+    hints: dict[str, Any] | None = None,
+) -> tuple[VoiceUnifiedAI, str, str, str | None]:
+    """
+    Escucha la nota de voz de «Cuéntame...» y decide en una sola llamada a Gemini si el
+    agricultor está registrando un apunte nuevo o haciendo una consulta sobre su explotación.
+    """
+    settings = get_settings()
+    if not settings.has_valid_gemini_key:
+        raise RuntimeError(
+            "Para escuchar notas de voz y responder consultas necesitas configurar "
+            "tu GEMINI_API_KEY en el archivo .env."
+        )
+
+    hints_block = _build_voice_hints_prompt_block(hints)
+    snapshot_json = json.dumps(farm_snapshot, ensure_ascii=False)
+    prompt = (
+        "Escucha atentamente el audio del agricultor.\n"
+        "Decide primero si está haciendo una CONSULTA sobre su explotación (`modo = 'consulta'`) "
+        "o si está REGISTRANDO una labor/tratamiento/gasto/cobro nuevo (`modo = 'registro'`).\n"
+        f"Fecha de hoy: {date.today().isoformat()}\n"
+        f"Nombre del archivo: {filename}\n"
+        f"{_build_parcel_context(parcels)}"
+        f"{hints_block}\n\n"
+        "DATOS REALES DE LA EXPLOTACIÓN (úsalos EXCLUSIVAMENTE para responder si `modo = 'consulta'`; "
+        "si pregunta sin indicar fincas, incluye TODAS las fincas por defecto):\n"
+        f"{snapshot_json}"
+    )
+    cfg = types.GenerateContentConfig(
+        system_instruction=UNIFIED_ASSISTANT_SYSTEM_PROMPT,
+        response_mime_type="application/json",
+        response_schema=VoiceUnifiedAI,
+        temperature=0.1,
+    )
+    unified, used_model = _generate_structured_resilient(
+        models=_fast_models(),
+        contents=[prompt, types.Part.from_bytes(data=file_bytes, mime_type=mime_type)],
+        config=cfg,
+        schema_cls=VoiceUnifiedAI,
+    )
+    return unified, "gemini", used_model, None
+
+
+def process_text_assistant(
+    text: str,
+    parcels: list[dict[str, Any]],
+    farm_snapshot: dict[str, Any],
+) -> tuple[VoiceUnifiedAI, str, str, str | None]:
+    """Procesa un texto del agricultor como consulta sobre su explotación o como apunte nuevo."""
+    settings = get_settings()
+    if not settings.has_valid_gemini_key:
+        if _looks_like_farm_query(text):
+            fincas = [f["nombre"] for f in farm_snapshot.get("fincas", [])]
+            return (
+                VoiceUnifiedAI(
+                    modo="consulta",
+                    resumen_corto="Consulta detectada (requiere Gemini activo para respuestas inteligentes).",
+                    movimientos=[],
+                    consulta=VoiceQueryAnswerAI(
+                        pregunta_entendida=text.strip(),
+                        respuesta_corta=(
+                            f"Tienes {len(fincas)} finca(s) registrada(s). Configura GEMINI_API_KEY para "
+                            "responder consultas en lenguaje natural sobre tus labores y cuentas."
+                        ),
+                        fincas_destacadas=fincas,
+                        elementos=[],
+                        ruta_sugerida="/planing",
+                        texto_boton_ruta="Ver en Planing",
+                    ),
+                ),
+                "fallback",
+                "heuristic-demo",
+                "GEMINI_API_KEY no configurada.",
+            )
+        batch = _heuristic_extract_text(text, parcels)
+        return (
+            VoiceUnifiedAI(
+                modo="registro",
+                resumen_corto=batch.resumen_corto,
+                movimientos=batch.movimientos,
+                consulta=None,
+            ),
+            "fallback",
+            "heuristic-demo",
+            "GEMINI_API_KEY no configurada. Usando lectura básica.",
+        )
+
+    snapshot_json = json.dumps(farm_snapshot, ensure_ascii=False)
+    prompt = (
+        f"Fecha de hoy: {date.today().isoformat()}\n"
+        f"{_build_parcel_context(parcels)}\n\n"
+        "DATOS REALES DE LA EXPLOTACIÓN (úsalos EXCLUSIVAMENTE si `modo = 'consulta'`; "
+        "por defecto incluye TODAS las fincas cuando no se nombren fincas concretas):\n"
+        f"{snapshot_json}\n\n"
+        f"Mensaje del agricultor:\n\"\"\"{text}\"\"\""
+    )
+    cfg = types.GenerateContentConfig(
+        system_instruction=UNIFIED_ASSISTANT_SYSTEM_PROMPT,
+        response_mime_type="application/json",
+        response_schema=VoiceUnifiedAI,
+        temperature=0.1,
+    )
+    try:
+        unified, used_model = _generate_structured_resilient(
+            models=_fast_models(),
+            contents=prompt,
+            config=cfg,
+            schema_cls=VoiceUnifiedAI,
+        )
+        return unified, "gemini", used_model, None
+    except Exception as exc:
+        logger.warning("Fallback en process_text_assistant tras error Gemini: %s", exc)
+        batch = _heuristic_extract_text(text, parcels)
+        return (
+            VoiceUnifiedAI(
+                modo="registro",
+                resumen_corto=batch.resumen_corto,
+                movimientos=batch.movimientos,
+                consulta=None,
+            ),
+            "fallback",
+            "heuristic-fallback",
+            f"Gemini no respondió en este momento ({str(exc)[:140]}). Lectura básica aplicada.",
+        )
 
 
 def extract_from_spreadsheet(

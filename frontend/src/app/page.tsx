@@ -31,12 +31,17 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
-import type { FarmOverviewResponse, WeatherForecastResponse } from "@/types/agro";
+import type {
+  FarmOverviewResponse,
+  VoiceQueryAnswer,
+  WeatherForecastResponse,
+} from "@/types/agro";
 import { formatNumber } from "@/lib/format";
 import {
   ConfirmationModal,
   type ConfirmationModalData,
 } from "@/components/ConfirmationModal";
+import { VoiceQueryAnswerCard } from "@/components/VoiceQueryAnswerCard";
 
 function HomeWeatherIcon({
   icon,
@@ -245,6 +250,7 @@ export default function InicioPage() {
     text: string;
     confirmed?: boolean;
   } | null>(null);
+  const [queryAnswer, setQueryAnswer] = useState<VoiceQueryAnswer | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmationModalData | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -400,6 +406,7 @@ export default function InicioPage() {
 
   async function startRecording() {
     setVoiceFeedback(null);
+    setQueryAnswer(null);
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       audioFileInputRef.current?.click();
       return;
@@ -420,18 +427,24 @@ export default function InicioPage() {
         setRecordSeconds(0);
         const blob = new Blob(audioChunksRef.current, { type: mimeType });
         if (blob.size < 500) return;
-        setVoiceBusy("Escuchando tu nota de voz con Gemini...");
+        setVoiceBusy("Escuchando y analizando tu petición...");
         try {
           const ext = mimeType.includes("mp4") ? "m4a" : "webm";
           const res = await api.ingestAudio(blob, `nota_voz.${ext}`, voiceHintsRef.current);
-          setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
-          setConfirmModal({
-            id: Date.now(),
-            kind: "voice",
-            title: "Nota de voz recibida y procesada",
-            message: res.summary,
-          });
-          api.getOverview().then(setOverview).catch(() => {});
+          if (res.intent === "consulta" && res.query_answer) {
+            setQueryAnswer(res.query_answer);
+            setVoiceFeedback(null);
+          } else {
+            setQueryAnswer(null);
+            setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
+            setConfirmModal({
+              id: Date.now(),
+              kind: "voice",
+              title: "Nota de voz recibida y procesada",
+              message: res.summary,
+            });
+            api.getOverview().then(setOverview).catch(() => {});
+          }
         } catch (err) {
           setVoiceFeedback({
             type: "error",
@@ -467,16 +480,21 @@ export default function InicioPage() {
     if (!file) return;
     setVoiceBusy(`Escuchando "${file.name}"...`);
     setVoiceFeedback(null);
+    setQueryAnswer(null);
     try {
       const res = await api.ingestAudio(file, file.name, voiceHintsRef.current);
-      setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
-      setConfirmModal({
-        id: Date.now(),
-        kind: "voice",
-        title: "Nota de voz recibida y procesada",
-        message: res.summary,
-      });
-      api.getOverview().then(setOverview).catch(() => {});
+      if (res.intent === "consulta" && res.query_answer) {
+        setQueryAnswer(res.query_answer);
+      } else {
+        setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
+        setConfirmModal({
+          id: Date.now(),
+          kind: "voice",
+          title: "Nota de voz recibida y procesada",
+          message: res.summary,
+        });
+        api.getOverview().then(setOverview).catch(() => {});
+      }
     } catch (err) {
       setVoiceFeedback({
         type: "error",
@@ -734,7 +752,7 @@ export default function InicioPage() {
                       <p className="text-xs font-semibold text-purple-100">
                         {recording
                           ? "Pulsa para terminar y procesar"
-                          : `Dictar nota (${selectedCropLabel})`}
+                          : `Apunta una labor (${selectedCropLabel}) o pregunta cualquier dato`}
                       </p>
                     </div>
                   </div>
@@ -902,6 +920,13 @@ export default function InicioPage() {
                     <Loader2 className="w-5 h-5 animate-spin shrink-0" />
                     <span>{voiceBusy}</span>
                   </div>
+                )}
+
+                {queryAnswer && (
+                  <VoiceQueryAnswerCard
+                    answer={queryAnswer}
+                    onClose={() => setQueryAnswer(null)}
+                  />
                 )}
 
                 {voiceFeedback && (

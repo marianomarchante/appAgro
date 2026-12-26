@@ -110,6 +110,7 @@ from app.services.help_audio_service import (
 )
 from app.services.planning_service import (
     build_cue_entry_payload_from_transaction,
+    build_farm_assistant_snapshot,
     build_parcel_activities_summary,
     build_planning_summary,
     cue_entry_to_planning_item,
@@ -1400,6 +1401,180 @@ def delete_transaction(
 # ==============================================================================
 
 
+def _build_company_assistant_snapshot(
+    db: Session,
+    company: Company,
+    parcels: list[Parcel],
+) -> dict[str, Any]:
+    """Recopila los datos reales de la empresa (todas las fincas) para consultas por voz/texto."""
+    cue_rows = (
+        db.query(CueEntry)
+        .options(joinedload(CueEntry.parcel))
+        .filter(CueEntry.company_id == company.id)
+        .order_by(desc(CueEntry.entry_date), desc(CueEntry.id))
+        .all()
+    )
+    tx_rows = (
+        db.query(Transaction)
+        .options(joinedload(Transaction.parcel))
+        .filter(Transaction.company_id == company.id)
+        .order_by(desc(Transaction.tx_date), desc(Transaction.id))
+        .all()
+    )
+    planned_rows = (
+        db.query(PlannedTask)
+        .options(joinedload(PlannedTask.parcel))
+        .filter(PlannedTask.company_id == company.id)
+        .order_by(desc(PlannedTask.campaign_year), desc(PlannedTask.month), desc(PlannedTask.id))
+        .all()
+    )
+
+    tx_by_id = {tx.id: tx for tx in tx_rows}
+    linked_tx_ids = {
+        e.linked_transaction_id for e in cue_rows if e.linked_transaction_id is not None
+    }
+
+    activities: list[dict[str, Any]] = []
+    for entry in cue_rows:
+        linked_tx = tx_by_id.get(entry.linked_transaction_id) if entry.linked_transaction_id else None
+        activities.append(
+            cue_entry_to_planning_item(
+                {
+                    "id": entry.id,
+                    "entry_type": entry.entry_type,
+                    "entry_date": entry.entry_date,
+                    "recorded_at": entry.recorded_at,
+                    "parcel_id": entry.parcel_id,
+                    "parcel_name": entry.parcel.name if entry.parcel else None,
+                    "crop_name": entry.crop_name,
+                    "treated_area_ha": entry.treated_area_ha,
+                    "product_name": entry.product_name,
+                    "mapa_reg_number": entry.mapa_reg_number,
+                    "pest_target": entry.pest_target,
+                    "dose_value": entry.dose_value,
+                    "dose_unit": entry.dose_unit,
+                    "broth_volume_l_ha": entry.broth_volume_l_ha,
+                    "safety_days": entry.safety_days,
+                    "fertilizer_type": entry.fertilizer_type,
+                    "n_pct": entry.n_pct,
+                    "p_pct": entry.p_pct,
+                    "k_pct": entry.k_pct,
+                    "water_m3_ha": entry.water_m3_ha,
+                    "irrigation_system": entry.irrigation_system,
+                    "harvest_kg": entry.harvest_kg,
+                    "harvest_destination": entry.harvest_destination,
+                    "batch_lot": entry.batch_lot,
+                    "cost_eur": entry.cost_eur,
+                    "notes": entry.notes,
+                },
+                linked_labor_hours=linked_tx.labor_hours if linked_tx else None,
+            )
+        )
+
+    for tx in tx_rows:
+        if tx.id in linked_tx_ids:
+            continue
+        tx_payload = {
+            "id": tx.id,
+            "tx_date": tx.tx_date,
+            "concept": tx.concept,
+            "tx_type": tx.tx_type,
+            "category": tx.category,
+            "amount": tx.amount,
+            "parcel_id": tx.parcel_id,
+            "parcel_name": tx.parcel.name if tx.parcel else None,
+            "status": tx.status,
+            "source": tx.source,
+            "is_estimated": bool(tx.is_estimated),
+            "labor_hours": tx.labor_hours,
+            "ai_notes": tx.ai_notes,
+            "created_at": tx.created_at,
+        }
+        if not should_include_transaction_in_planning(tx_payload):
+            continue
+        activities.append(transaction_to_planning_item(tx_payload))
+
+    for r in planned_rows:
+        activities.append(_planned_task_to_dict(r))
+
+    activities.sort(
+        key=lambda item: (
+            int(item["campaign_year"]),
+            int(item["month"]),
+            int(item["planned_day"]) if item["planned_day"] is not None else 0,
+            1 if item["source_type"] != "planing" else 0,
+            int(item["id"]),
+        ),
+        reverse=True,
+    )
+
+    parcel_dicts = [
+        {
+            "id": p.id,
+            "name": p.name,
+            "crop_type": p.crop_type,
+            "hectares": p.hectares,
+            "irrigation_type": p.irrigation_type,
+            "sigpac_ref": p.sigpac_ref,
+        }
+        for p in parcels
+    ]
+    confirmed_txs = [tx for tx in tx_rows if tx.status == "confirmado"]
+    pending_count = sum(1 for tx in tx_rows if tx.status == "pendiente")
+    tx_dicts_econ = [
+        {
+            "id": tx.id,
+            "date": tx.tx_date.isoformat(),
+            "concept": tx.concept,
+            "tx_type": tx.tx_type,
+            "category": tx.category,
+            "amount": tx.amount,
+            "parcel_id": tx.parcel_id,
+            "is_estimated": bool(tx.is_estimated),
+            "labor_hours": tx.labor_hours,
+        }
+        for tx in confirmed_txs
+    ]
+    profile = ensure_farm_profile(db, company.id)
+    overview = compute_farm_overview(tx_dicts_econ, parcel_dicts, profile=_profile_to_dict(profile))
+
+    # Alertas y plazos de seguridad del Cuaderno Digital
+    cue_alerts: list[dict[str, Any]] = []
+    safety_holds: list[dict[str, Any]] = []
+    try:
+        cfg, apps, eqs, p_cue, e_cue = _load_cue_raw_collections(db, company)
+        cfg_d, apps_d, eqs_d, parcels_d, entries_d = _cue_dicts_for_engine(
+            cfg, apps, eqs, p_cue, e_cue
+        )
+        cue_dash = compute_cue_dashboard(
+            company_name=company.name,
+            company_nif=company.nif,
+            config=cfg_d,
+            applicators=apps_d,
+            equipments=eqs_d,
+            parcels=parcels_d,
+            entries=entries_d,
+            campaign_year=date.today().year,
+        )
+        cue_alerts = cue_dash.get("alerts") or []
+        safety_holds = cue_dash.get("active_safety_holds") or []
+    except Exception:
+        cue_alerts = []
+        safety_holds = []
+
+    return build_farm_assistant_snapshot(
+        company_name=company.name,
+        parcels=parcel_dicts,
+        activities=activities,
+        overview_summary=overview.get("summary"),
+        overview_by_parcel=overview.get("by_parcel"),
+        overview_by_category=overview.get("by_category"),
+        pending_inbox_count=pending_count,
+        cue_alerts=cue_alerts,
+        active_safety_holds=safety_holds,
+    )
+
+
 @router.post("/ingest/text", response_model=IngestResponse)
 def ingest_text(
     payload: TextIngestRequest,
@@ -1411,16 +1586,35 @@ def ingest_text(
         {"id": p.id, "name": p.name, "crop_type": p.crop_type, "hectares": p.hectares, "irrigation_type": p.irrigation_type}
         for p in parcels
     ]
+    snapshot = _build_company_assistant_snapshot(db, company, parcels)
     try:
-        batch, ai_mode, model_used, warning = ai_service.extract_from_text(payload.text, parcel_dicts)
+        unified, ai_mode, model_used, warning = ai_service.process_text_assistant(
+            payload.text, parcel_dicts, snapshot
+        )
     except Exception as exc:
         logger.exception("Error procesando nota de texto con Gemini")
         raise HTTPException(status_code=502, detail=f"No se pudo analizar la nota: {exc}") from exc
 
+    if unified.modo == "consulta" and unified.consulta is not None:
+        return IngestResponse(
+            intent="consulta",
+            ai_mode=ai_mode,  # type: ignore[arg-type]
+            model_used=model_used,
+            summary=unified.resumen_corto or unified.consulta.respuesta_corta,
+            warning=warning,
+            transactions=[],
+            query_answer=unified.consulta,
+        )
+
+    batch = ExtractedBatchAI(
+        movimientos=unified.movimientos,
+        resumen_corto=unified.resumen_corto,
+    )
     txs = _persist_extracted_batch(
         db=db, company_id=company.id, batch=batch, parcels=parcels, source="texto", raw_input=payload.text
     )
     return IngestResponse(
+        intent="registro",
         ai_mode=ai_mode,  # type: ignore[arg-type]
         model_used=model_used,
         summary=batch.resumen_corto,
@@ -1478,10 +1672,31 @@ async def ingest_audio(
     }
     has_hints = any(v is not None for v in (clean_labor, resolved_parcel_name, resolved_hours))
     has_prompt_hints = has_hints or clean_crop is not None
+    snapshot = _build_company_assistant_snapshot(db, company, parcels)
 
     try:
-        batch, ai_mode, model_used, warning = ai_service.extract_from_media(
-            content, mime, orig_name, "audio", parcel_dicts, hints=hints if has_prompt_hints else None
+        unified, ai_mode, model_used, warning = ai_service.process_voice_assistant_audio(
+            content,
+            mime,
+            orig_name,
+            parcel_dicts,
+            snapshot,
+            hints=hints if has_prompt_hints else None,
+        )
+        if unified.modo == "consulta" and unified.consulta is not None:
+            return IngestResponse(
+                intent="consulta",
+                ai_mode=ai_mode,  # type: ignore[arg-type]
+                model_used=model_used,
+                summary=unified.resumen_corto or unified.consulta.respuesta_corta,
+                warning=warning,
+                transactions=[],
+                query_answer=unified.consulta,
+            )
+
+        batch = ExtractedBatchAI(
+            movimientos=unified.movimientos,
+            resumen_corto=unified.resumen_corto,
         )
         if has_hints:
             batch = ai_service.apply_voice_hints_override(batch, hints)
@@ -1513,6 +1728,7 @@ async def ingest_audio(
         allow_zero_amount=has_hints,
     )
     return IngestResponse(
+        intent="registro",
         ai_mode=ai_mode,  # type: ignore[arg-type]
         model_used=model_used,
         summary=batch.resumen_corto,

@@ -15,13 +15,14 @@ import {
   Upload,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { CategoryKey, Parcel, Transaction } from "@/types/agro";
+import type { CategoryKey, Parcel, Transaction, VoiceQueryAnswer } from "@/types/agro";
 import { CATEGORY_LABELS, SOURCE_LABELS, formatDateShort, formatEuro } from "@/lib/format";
 import { QuickConfirmCard } from "@/components/QuickConfirmCard";
 import {
   ConfirmationModal,
   type ConfirmationModalData,
 } from "@/components/ConfirmationModal";
+import { VoiceQueryAnswerCard } from "@/components/VoiceQueryAnswerCard";
 
 const QUICK_EXAMPLES = [
   "Hemos hecho poda en mi cultivo, dos personas, seis horas cada una",
@@ -40,6 +41,7 @@ export default function ContarPage() {
     type: "success" | "warning" | "error";
     text: string;
   } | null>(null);
+  const [queryAnswer, setQueryAnswer] = useState<VoiceQueryAnswer | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmationModalData | null>(null);
 
   const [recording, setRecording] = useState(false);
@@ -82,16 +84,21 @@ export default function ContarPage() {
     if (!noteText.trim()) return;
     const text = noteText.trim();
     setLastUserMsg(text);
-    setBusyMessage("Leyendo lo que me cuentas...");
+    setBusyMessage("Analizando tu mensaje...");
     setFeedback(null);
+    setQueryAnswer(null);
     try {
       const res = await api.ingestText(text);
       setNoteText("");
-      setFeedback({
-        type: res.warning ? "warning" : "success",
-        text: res.warning ? `${res.summary} ${res.warning}` : res.summary,
-      });
-      await loadInboxData();
+      if (res.intent === "consulta" && res.query_answer) {
+        setQueryAnswer(res.query_answer);
+      } else {
+        setFeedback({
+          type: res.warning ? "warning" : "success",
+          text: res.warning ? `${res.summary} ${res.warning}` : res.summary,
+        });
+        await loadInboxData();
+      }
     } catch (err) {
       setFeedback({
         type: "error",
@@ -124,18 +131,23 @@ export default function ContarPage() {
         setRecordSeconds(0);
         const blob = new Blob(audioChunksRef.current, { type: mimeType });
         if (blob.size < 500) return;
-        setBusyMessage("Escuchando tu nota de voz con Gemini...");
+        setBusyMessage("Escuchando y analizando tu audio...");
+        setQueryAnswer(null);
         try {
           const ext = mimeType.includes("mp4") ? "m4a" : "webm";
           const res = await api.ingestAudio(blob, `nota_voz.${ext}`);
-          setFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
-          setConfirmModal({
-            id: Date.now(),
-            kind: "voice",
-            title: "Nota de voz recibida y procesada",
-            message: res.summary,
-          });
-          await loadInboxData();
+          if (res.intent === "consulta" && res.query_answer) {
+            setQueryAnswer(res.query_answer);
+          } else {
+            setFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
+            setConfirmModal({
+              id: Date.now(),
+              kind: "voice",
+              title: "Nota de voz recibida y procesada",
+              message: res.summary,
+            });
+            await loadInboxData();
+          }
         } catch (err) {
           setFeedback({
             type: "error",
@@ -222,16 +234,21 @@ export default function ContarPage() {
     if (!file) return;
     setBusyMessage(`Escuchando "${file.name}"...`);
     setFeedback(null);
+    setQueryAnswer(null);
     try {
       const res = await api.ingestAudio(file, file.name);
-      setFeedback({ type: "success", text: res.summary });
-      setConfirmModal({
-        id: Date.now(),
-        kind: "voice",
-        title: "Nota de voz recibida y procesada",
-        message: res.summary,
-      });
-      await loadInboxData();
+      if (res.intent === "consulta" && res.query_answer) {
+        setQueryAnswer(res.query_answer);
+      } else {
+        setFeedback({ type: "success", text: res.summary });
+        setConfirmModal({
+          id: Date.now(),
+          kind: "voice",
+          title: "Nota de voz recibida y procesada",
+          message: res.summary,
+        });
+        await loadInboxData();
+      }
     } catch (err) {
       setFeedback({
         type: "error",
@@ -428,6 +445,13 @@ export default function ContarPage() {
           <Loader2 className="w-6 h-6 animate-spin shrink-0" />
           <span>{busyMessage}</span>
         </div>
+      )}
+
+      {queryAnswer && (
+        <VoiceQueryAnswerCard
+          answer={queryAnswer}
+          onClose={() => setQueryAnswer(null)}
+        />
       )}
 
       {feedback && (

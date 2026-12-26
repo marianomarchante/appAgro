@@ -316,12 +316,65 @@ class ExtractedBatchAI(BaseModel):
     )
 
 
+class VoiceQueryMatchItemAI(BaseModel):
+    """Elemento concreto devuelto por el asistente al responder una consulta sobre la explotación."""
+
+    fecha: str = Field(default="", description="Fecha YYYY-MM-DD o periodo (ej. Diciembre 2026) si aplica.")
+    finca: str = Field(default="", description="Nombre de la finca o 'General' si aplica.")
+    titulo: str = Field(description="Título corto del registro o finca encontrada.")
+    tipo: str = Field(
+        default="labor",
+        description="Tipo: labor, tratamiento, abonado, riego, cosecha, finca, gasto, ingreso o aviso.",
+    )
+    detalle: str = Field(default="", description="Detalle conciso (origen, producto, estado o hectáreas).")
+    horas: float | None = Field(default=None, description="Horas asociadas si existen.")
+    importe_eur: float | None = Field(default=None, description="Importe en euros si existe.")
+
+
+class VoiceQueryAnswerAI(BaseModel):
+    """Respuesta estructurada a una pregunta del agricultor sobre cualquier dato de su explotación."""
+
+    pregunta_entendida: str = Field(description="Frase corta resumiendo lo que preguntó el agricultor.")
+    respuesta_corta: str = Field(
+        description="Respuesta directa, clara y en español de España basada únicamente en los datos reales."
+    )
+    fincas_destacadas: list[str] = Field(
+        default_factory=list,
+        description="Lista sin duplicados de nombres de fincas relevantes a la consulta.",
+    )
+    elementos: list[VoiceQueryMatchItemAI] = Field(
+        default_factory=list,
+        description="Registros o fincas exactas encontradas en los datos reales de la explotación.",
+    )
+    ruta_sugerida: Literal["", "/planing", "/cuaderno", "/radiografia", "/buzon", "/precios"] = Field(
+        default="",
+        description="Sección recomendada de la app donde el agricultor puede ampliar esta consulta.",
+    )
+    texto_boton_ruta: str = Field(
+        default="",
+        description="Texto corto del botón hacia la sección recomendada (ej. 'Ver en Planing').",
+    )
+
+
+class VoiceUnifiedAI(BaseModel):
+    """Respuesta unificada de Cuéntame: decide si el agricultor registra un apunte o hace una consulta."""
+
+    modo: Literal["registro", "consulta"] = Field(
+        description="'consulta' si pregunta/pide ver datos de la app; 'registro' si apunta un gasto, cobro o labor nueva."
+    )
+    resumen_corto: str = Field(description="Frase breve resumiendo la respuesta o lo apuntado.")
+    movimientos: list[ExtractedMovementAI] = Field(default_factory=list)
+    consulta: VoiceQueryAnswerAI | None = None
+
+
 class IngestResponse(BaseModel):
+    intent: Literal["registro", "consulta"] = "registro"
     ai_mode: Literal["gemini", "fallback"]
     model_used: str
     summary: str
     warning: str | None = None
-    transactions: list[TransactionOut]
+    transactions: list[TransactionOut] = Field(default_factory=list)
+    query_answer: VoiceQueryAnswerAI | None = None
 
 
 # ==============================================================================

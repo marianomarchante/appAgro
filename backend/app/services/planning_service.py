@@ -588,6 +588,144 @@ def build_parcel_activities_summary(items: list[dict[str, Any]]) -> dict[str, An
     return counts
 
 
+def build_farm_assistant_snapshot(
+    company_name: str,
+    parcels: list[dict[str, Any]],
+    activities: list[dict[str, Any]],
+    overview_summary: dict[str, Any] | None = None,
+    overview_by_parcel: list[dict[str, Any]] | None = None,
+    overview_by_category: list[dict[str, Any]] | None = None,
+    pending_inbox_count: int = 0,
+    cue_alerts: list[dict[str, Any]] | None = None,
+    active_safety_holds: list[dict[str, Any]] | None = None,
+    today_date: date | None = None,
+) -> dict[str, Any]:
+    """
+    Construye un resumen compacto, exacto y determinista de toda la explotación
+    (fincas agrupadas, labores/tratamientos/riegos/abonados/cosechas de CUE + Registros + Planing,
+    cuentas económicas y alertas CUE) para responder consultas por voz o texto sin inventar nada.
+    """
+    ref_today = today_date or date.today()
+
+    # Agrupar parcelas por nombre identificativo
+    farm_map: dict[str, dict[str, Any]] = {}
+    for p in parcels:
+        clean_name = str(p.get("name") or "").strip()
+        if not clean_name:
+            continue
+        key = clean_name.lower()
+        existing = farm_map.get(key)
+        crop = str(p.get("crop_type") or "").strip()
+        irrig = str(p.get("irrigation_type") or "").strip()
+        ha = float(p.get("hectares") or 0.0)
+        if existing:
+            existing["hectareas"] = round(existing["hectareas"] + ha, 2)
+            existing["recintos"] += 1
+            if crop and crop not in existing["cultivos"]:
+                existing["cultivos"].append(crop)
+            if irrig and irrig not in existing["riego"]:
+                existing["riego"].append(irrig)
+        else:
+            farm_map[key] = {
+                "nombre": clean_name,
+                "hectareas": round(ha, 2),
+                "recintos": 1,
+                "cultivos": [crop] if crop else [],
+                "riego": [irrig] if irrig else [],
+            }
+
+    grouped_farms = sorted(farm_map.values(), key=lambda x: x["nombre"].lower())
+
+    # Agrupar resumen económico por finca
+    econ_by_farm_map: dict[str, dict[str, Any]] = {}
+    for bp in overview_by_parcel or []:
+        clean_name = str(bp.get("name") or "").strip()
+        if not clean_name:
+            continue
+        key = clean_name.lower()
+        cur = econ_by_farm_map.get(key)
+        ing = float(bp.get("ingresos_totales") or 0.0)
+        gas = float(bp.get("gastos_totales") or 0.0)
+        net = float(bp.get("dinero_limpio") or 0.0)
+        hrs = float(bp.get("labor_hours") or 0.0)
+        if cur:
+            cur["ingresos_eur"] = round(cur["ingresos_eur"] + ing, 2)
+            cur["gastos_eur"] = round(cur["gastos_eur"] + gas, 2)
+            cur["beneficio_eur"] = round(cur["beneficio_eur"] + net, 2)
+            cur["horas"] = round(cur["horas"] + hrs, 1)
+        else:
+            econ_by_farm_map[key] = {
+                "finca": clean_name,
+                "ingresos_eur": round(ing, 2),
+                "gastos_eur": round(gas, 2),
+                "beneficio_eur": round(net, 2),
+                "horas": round(hrs, 1),
+            }
+
+    # Actividades compactas (ordenadas más recientes primero, límite amplio de 250)
+    compact_activities: list[dict[str, Any]] = []
+    for item in activities[:250]:
+        m_idx = int(item.get("month") or 1)
+        month_name = MONTH_FULL_ES[m_idx - 1] if 1 <= m_idx <= 12 else ""
+        row: dict[str, Any] = {
+            "fecha": item.get("entry_date") or f"{item.get('campaign_year')}-{m_idx:02d}",
+            "mes": month_name,
+            "anio": int(item.get("campaign_year") or ref_today.year),
+            "tipo": item.get("task_kind") or "labor",
+            "titulo": item.get("title") or "",
+            "finca": item.get("parcel_group_name") or "Todas / General",
+            "estado": "pendiente_confirmar" if item.get("pending_confirmation") else item.get("status"),
+            "origen": item.get("source_label") or item.get("source_type"),
+        }
+        if item.get("estimated_hours"):
+            row["horas"] = item["estimated_hours"]
+        if item.get("amount_eur"):
+            row["importe_eur"] = item["amount_eur"]
+            if item.get("tx_type"):
+                row["sentido"] = item["tx_type"]
+        if item.get("product_or_detail"):
+            row["detalle"] = item["product_or_detail"]
+        if item.get("notes"):
+            row["notas"] = str(item["notes"])[:140]
+        compact_activities.append(row)
+
+    econ_cats = [
+        {
+            "categoria": c.get("label") or c.get("category"),
+            "tipo": c.get("tx_type"),
+            "total_eur": round(float(c.get("total") or 0.0), 2),
+            "apuntes": int(c.get("count") or 0),
+        }
+        for c in (overview_by_category or [])
+    ]
+
+    summary_clean = overview_summary or {}
+    return {
+        "fecha_hoy": ref_today.isoformat(),
+        "mes_actual": MONTH_FULL_ES[ref_today.month - 1],
+        "anio_actual": ref_today.year,
+        "empresa": company_name,
+        "total_fincas": len(grouped_farms),
+        "fincas": grouped_farms,
+        "labores_tratamientos_y_planing": compact_activities,
+        "resumen_economico": {
+            "ingresos_eur": round(float(summary_clean.get("total_ingresos") or 0.0), 2),
+            "gastos_eur": round(float(summary_clean.get("total_gastos") or 0.0), 2),
+            "beneficio_limpio_eur": round(float(summary_clean.get("dinero_limpio") or 0.0), 2),
+            "superficie_total_ha": round(float(summary_clean.get("superficie_total_ha") or 0.0), 2),
+            "horas_totales": round(float(summary_clean.get("total_labor_hours") or 0.0), 1),
+            "pendientes_de_confirmar_en_contar": int(pending_inbox_count),
+            "por_finca": sorted(econ_by_farm_map.values(), key=lambda x: x["finca"].lower()),
+            "por_categoria": econ_cats,
+        },
+        "cuaderno_plazos_seguridad_activos": active_safety_holds or [],
+        "cuaderno_avisos": [
+            {"nivel": a.get("level"), "titulo": a.get("title"), "mensaje": a.get("message")}
+            for a in (cue_alerts or [])[:10]
+        ],
+    }
+
+
 def suggest_seasonal_tasks_for_crop(crop_type: str) -> list[dict[str, Any]]:
     """Devuelve un calendario orientativo de labores y tratamientos según el tipo de cultivo."""
     c = _norm(crop_type)

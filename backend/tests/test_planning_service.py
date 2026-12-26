@@ -2,6 +2,7 @@ from datetime import date
 
 from app.services.planning_service import (
     build_cue_entry_payload_from_transaction,
+    build_farm_assistant_snapshot,
     build_parcel_activities_summary,
     build_planning_summary,
     cue_entry_to_planning_item,
@@ -277,3 +278,42 @@ def test_build_parcel_activities_summary():
     assert summary["planing_count"] == 1
     assert summary["total_hours"] == 17.5
     assert summary["total_cost_eur"] == 140.0
+
+
+def test_build_farm_assistant_snapshot_groups_farms_and_includes_activities():
+    snap = build_farm_assistant_snapshot(
+        company_name="Revertederos CB",
+        parcels=[
+            {"id": 1, "name": "Baíco", "crop_type": "Pistacho", "hectares": 1.2, "irrigation_type": "goteo"},
+            {"id": 2, "name": "Baíco", "crop_type": "Pistacho", "hectares": 0.8, "irrigation_type": "goteo"},
+            {"id": 3, "name": "El Calero", "crop_type": "Pistacho", "hectares": 3.5, "irrigation_type": "secano"},
+        ],
+        activities=[
+            {
+                "id": 10,
+                "campaign_year": 2026,
+                "month": 12,
+                "planned_day": 25,
+                "entry_date": "2026-12-25",
+                "task_kind": "labor",
+                "title": "Arado en Baíco",
+                "parcel_group_name": "Baíco",
+                "estimated_hours": 3.0,
+                "status": "hecha",
+                "source_type": "cuaderno",
+                "source_label": "Cuaderno CUE",
+            }
+        ],
+        overview_summary={"total_ingresos": 10000.0, "total_gastos": 2500.0, "dinero_limpio": 7500.0, "superficie_total_ha": 5.5, "total_labor_hours": 3.0},
+        pending_inbox_count=1,
+        today_date=date(2026, 12, 26),
+    )
+    assert snap["empresa"] == "Revertederos CB"
+    assert snap["total_fincas"] == 2
+    assert snap["fincas"][0]["nombre"] == "Baíco"
+    assert snap["fincas"][0]["hectareas"] == 2.0
+    assert snap["fincas"][0]["recintos"] == 2
+    assert snap["labores_tratamientos_y_planing"][0]["mes"] == "Diciembre"
+    assert snap["labores_tratamientos_y_planing"][0]["finca"] == "Baíco"
+    assert snap["resumen_economico"]["beneficio_limpio_eur"] == 7500.0
+    assert snap["resumen_economico"]["pendientes_de_confirmar_en_contar"] == 1

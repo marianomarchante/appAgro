@@ -104,12 +104,33 @@ export interface Transaction {
   created_at: string;
 }
 
+export interface VoiceQueryMatchItem {
+  fecha: string;
+  finca: string;
+  titulo: string;
+  tipo: string;
+  detalle: string;
+  horas: number | null;
+  importe_eur: number | null;
+}
+
+export interface VoiceQueryAnswer {
+  pregunta_entendida: string;
+  respuesta_corta: string;
+  fincas_destacadas: string[];
+  elementos: VoiceQueryMatchItem[];
+  ruta_sugerida: "" | "/planing" | "/cuaderno" | "/radiografia" | "/buzon" | "/precios";
+  texto_boton_ruta: string;
+}
+
 export interface IngestResponse {
+  intent?: "registro" | "consulta";
   ai_mode: "gemini" | "fallback";
   model_used: string;
   summary: string;
   warning: string | null;
   transactions: Transaction[];
+  query_answer?: VoiceQueryAnswer | null;
 }
 
 export interface FarmOverviewSummary {
