@@ -747,7 +747,7 @@ export default function InicioPage() {
                     </div>
                     <div>
                       <p className="text-lg font-extrabold leading-tight">
-                        {recording ? "Enviar voz" : "Cuéntame..."}
+                        {recording ? "Enviar voz" : "Dime.."}
                       </p>
                       <p className="text-xs font-semibold text-purple-100">
                         {recording

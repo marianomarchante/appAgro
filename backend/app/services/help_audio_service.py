@@ -42,7 +42,7 @@ HELP_SECTIONS: dict[str, dict[str, str]] = {
             "Bienvenido a la pantalla de Inicio de AgroCopiloto. "
             "Aquí ves de un vistazo el tiempo actual en tu explotación, el semáforo para saber si es buen momento "
             "para sulfatar y las hectáreas totales. "
-            "Justo debajo tienes el botón Cuéntame, que sirve tanto para dictar una labor o gasto nuevo como para "
+            "Justo debajo tienes el botón Dime, que sirve tanto para dictar una labor o gasto nuevo como para "
             "preguntar cualquier dato de tu explotación, por ejemplo qué fincas has arado este mes o cuántas horas "
             "llevas trabajadas. Debajo tienes los desplegables de cultivo, labor, finca y horas en tramos de media "
             "hora: al elegir tu cultivo entre vid, olivo, almendro, pistacho o cereal, la lista de labores se adapta "
