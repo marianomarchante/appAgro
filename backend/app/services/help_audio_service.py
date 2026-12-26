@@ -82,9 +82,9 @@ HELP_SECTIONS: dict[str, dict[str, str]] = {
             "En Fincas tienes organizada toda tu explotación en tres pestañas muy sencillas. "
             "En Parcelas y Mapa puedes importar tus recintos tocando directamente sobre el mapa satélite del SIGPAC "
             "o buscándolos por polígono y parcela, agrupar varias parcelas bajo un mismo nombre y consultar las "
-            "cuentas o las labores y tratamientos de cada finca. "
+            "labores y tratamientos de cada finca. "
             "En Horas y Perfil ves tu gráfica de horas reales trabajadas mes a mes frente a tus horas libres y "
-            "puedes ajustar tus ahorros o exportar una copia de tus datos. "
+            "puedes exportar una copia de tus datos. "
             "Y en Tiempo y Lluvias tienes la previsión a siete días y el histórico de lluvias de los últimos diez años."
         ),
     },

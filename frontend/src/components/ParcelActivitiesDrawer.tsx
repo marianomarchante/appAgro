@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { ParcelActivitiesSummary, PlannedTask, PlannedTaskKind } from "@/types/agro";
-import { formatDateShort, formatEuro, formatNumber } from "@/lib/format";
+import { formatDateShort, formatNumber } from "@/lib/format";
 
 const MONTHS_ES_SHORT = [
   "Ene",
@@ -299,16 +299,6 @@ export function ParcelActivitiesDrawer({
                         <span className="inline-flex items-center gap-1 text-[#4A1942] font-extrabold">
                           <Clock className="w-3.5 h-3.5" />
                           {formatHalfHour(item.estimated_hours)}
-                        </span>
-                      ) : null}
-                      {item.amount_eur && item.amount_eur > 0 ? (
-                        <span
-                          className={`font-black ${
-                            item.tx_type === "ingreso" ? "text-[#1E6B43]" : "text-stone-800"
-                          }`}
-                        >
-                          {item.tx_type === "ingreso" ? "+" : ""}
-                          {formatEuro(item.amount_eur, Number.isInteger(item.amount_eur) ? 0 : 2)}
                         </span>
                       ) : null}
                     </div>

@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import type { ParcelOverview, SigpacRecinto } from "@/types/agro";
 import { api } from "@/lib/api";
-import { formatEuro, formatNumber } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
 
 interface SigpacMapProps {
   parcels: ParcelOverview[];
@@ -262,12 +262,7 @@ export function SigpacMap({
     for (const p of parcels) {
       if (!p.sigpac_geojson) continue;
       const isSelected = selectedSet.has(p.parcel_id);
-      const baseColor =
-        p.dinero_limpio < 0
-          ? "#B91C1C"
-          : p.dinero_limpio > 0
-          ? "#1E6B43"
-          : "#4A1942";
+      const baseColor = "#1E6B43";
 
       try {
         const geoLayer = L.geoJSON(
@@ -297,13 +292,16 @@ export function SigpacMap({
           ? `<br/><span style="font-size:11px;color:#57534e">SIGPAC: ${p.sigpac_ref}</span>`
           : "";
 
+        const hoursTxt =
+          p.labor_hours && p.labor_hours > 0
+            ? `<div style="margin-top:4px;font-size:12px;font-weight:700;color:#4A1942">Horas registradas: ${formatNumber(p.labor_hours, 1)} h</div>`
+            : "";
+
         geoLayer.bindPopup(
           `<div style="min-width:195px;font-family:system-ui,sans-serif">
             <strong style="font-size:15px;color:#1c1917">${p.name}</strong><br/>
-            <span style="font-size:12px;color:#57534e">${p.crop_type} · ${formatNumber(p.hectares, 2)} ha</span><br/>
-            <div style="margin-top:6px;font-size:14px;font-weight:800;color:${baseColor}">
-              Beneficio: ${formatEuro(p.dinero_limpio)} (${formatEuro(p.dinero_limpio_por_ha)}/ha)
-            </div>
+            <span style="font-size:13px;font-weight:700;color:#1E6B43">${p.crop_type} · ${formatNumber(p.hectares, 2)} ha</span>
+            ${hoursTxt}
             ${slopeTxt}
             ${refTxt}
           </div>`

@@ -20,7 +20,6 @@ import {
   Settings2,
   Sprout,
   Trash2,
-  Wallet,
   Wrench,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -32,10 +31,8 @@ import type {
   ParcelOverview,
   PlannedTask,
   SigpacRecinto,
-  Transaction,
 } from "@/types/agro";
-import { formatEuro, formatNumber } from "@/lib/format";
-import { TraceabilityDrawer } from "@/components/TraceabilityDrawer";
+import { formatNumber } from "@/lib/format";
 import { ParcelActivitiesDrawer } from "@/components/ParcelActivitiesDrawer";
 import { SigpacMap } from "@/components/SigpacMap";
 import { SigpacImportPanel } from "@/components/SigpacImportPanel";
@@ -46,11 +43,8 @@ interface ParcelGroup {
   name: string;
   parcels: ParcelOverview[];
   hectares: number;
-  dinero_limpio: number;
-  dinero_limpio_por_ha: number;
-  data_quality: "real" | "estimado";
+  labor_hours: number;
   crop_types: string[];
-  transaction_ids: number[];
 }
 
 type RenameTarget =
@@ -96,13 +90,6 @@ export default function TuExplotacionPage() {
   const [sigpacRecintos, setSigpacRecintos] = useState<SigpacRecinto[]>([]);
   const [sigpacPointLoading, setSigpacPointLoading] = useState(false);
   const [sigpacPointError, setSigpacPointError] = useState<string | null>(null);
-
-  // Trazabilidad (cuentas)
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTitle, setDrawerTitle] = useState("");
-  const [drawerSubtitle, setDrawerSubtitle] = useState("");
-  const [drawerLoading, setDrawerLoading] = useState(false);
-  const [drawerTxs, setDrawerTxs] = useState<Transaction[]>([]);
 
   // Labores y tratamientos por parcela (Cuaderno + Planing)
   const [activitiesDrawerOpen, setActivitiesDrawerOpen] = useState(false);
@@ -208,26 +195,6 @@ export default function TuExplotacionPage() {
     if (scrollToMap && mapSectionRef.current) {
       mapSectionRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  }
-
-  function handleOpenParcelAccounts(p: ParcelOverview) {
-    openTraceability(
-      p.name,
-      `${p.crop_type} · ${p.hectares} ha · ${p.sigpac_ref ? `SIGPAC ${p.sigpac_ref}` : ""}`,
-      p.transaction_ids
-    );
-  }
-
-  function handleOpenGroupAccounts(groupName: string, parcelsInGroup: ParcelOverview[]) {
-    const totalHa = parcelsInGroup.reduce((acc, item) => acc + item.hectares, 0);
-    const allIds = Array.from(
-      new Set(parcelsInGroup.flatMap((item) => item.transaction_ids))
-    );
-    openTraceability(
-      `${groupName} (${parcelsInGroup.length} parcelas agrupadas)`,
-      `${formatNumber(totalHa, 2)} ha totales`,
-      allIds
-    );
   }
 
   async function openParcelActivitiesDrawer(
@@ -368,27 +335,6 @@ export default function TuExplotacionPage() {
     }
   }
 
-  async function openTraceability(title: string, subtitle: string, ids: number[]) {
-    setDrawerTitle(title);
-    setDrawerSubtitle(subtitle);
-    setDrawerOpen(true);
-    setDrawerLoading(true);
-    try {
-      const rows = ids.length > 0 ? await api.listTransactions({ ids }) : [];
-      setDrawerTxs(rows);
-    } catch {
-      setDrawerTxs([]);
-    } finally {
-      setDrawerLoading(false);
-    }
-  }
-
-  async function handleDeleteFromDrawer(id: number) {
-    await api.deleteTransaction(id);
-    setDrawerTxs((prev) => prev.filter((t) => t.id !== id));
-    await refresh();
-  }
-
   async function handleCreateParcel(e: React.FormEvent) {
     e.preventDefault();
     const ha = Number(newParcel.hectares.replace(",", "."));
@@ -498,23 +444,18 @@ export default function TuExplotacionPage() {
     const groups: ParcelGroup[] = [];
     for (const [key, list] of map.entries()) {
       const totalHa = list.reduce((acc, item) => acc + item.hectares, 0);
-      const totalLimpio = list.reduce((acc, item) => acc + item.dinero_limpio, 0);
-      const allTxIds = Array.from(new Set(list.flatMap((item) => item.transaction_ids)));
-      const allReal = list.every((item) => item.data_quality === "real");
+      const totalHours = list.reduce((acc, item) => acc + (item.labor_hours || 0), 0);
       const crops = Array.from(new Set(list.map((item) => item.crop_type)));
       groups.push({
         key,
         name: list[0].name.trim(),
         parcels: list,
         hectares: totalHa,
-        dinero_limpio: totalLimpio,
-        dinero_limpio_por_ha: totalHa > 0 ? totalLimpio / totalHa : 0,
-        data_quality: allReal ? "real" : "estimado",
+        labor_hours: totalHours,
         crop_types: crops,
-        transaction_ids: allTxIds,
       });
     }
-    groups.sort((a, b) => b.dinero_limpio - a.dinero_limpio);
+    groups.sort((a, b) => a.name.localeCompare(b.name, "es"));
     return groups;
   }, [byParcelList]);
 
@@ -527,7 +468,7 @@ export default function TuExplotacionPage() {
     return (
       <div className="py-20 flex flex-col items-center justify-center gap-3 text-stone-800">
         <Loader2 className="w-10 h-10 animate-spin text-[#4A1942]" />
-        <p className="text-lg font-extrabold">Calculando lo que te deja cada parcela...</p>
+        <p className="text-lg font-extrabold">Cargando tus fincas y parcelas...</p>
       </div>
     );
   }
@@ -547,15 +488,8 @@ export default function TuExplotacionPage() {
     monthly_hours,
     monthly_hours_source,
     monthly_hours_year,
-    negative_parcel_alerts,
   } = overview;
 
-  const maxAbsParcel = Math.max(
-    1,
-    ...(groupByName
-      ? parcelGroups.map((g) => Math.abs(g.dinero_limpio))
-      : by_parcel.map((p) => Math.abs(p.dinero_limpio)))
-  );
   const groupedCount = parcelGroups.filter((g) => g.parcels.length > 1).length;
   const maxHour = Math.max(
     profile.free_hours_per_month * 1.2,
@@ -577,7 +511,7 @@ export default function TuExplotacionPage() {
           </Link>
           <h2 className="text-3xl font-black text-stone-950 mt-0.5">Fincas</h2>
           <p className="text-base text-stone-700 font-semibold">
-            Tus parcelas SIGPAC, mapa satélite, horas reales de trabajo y previsión del tiempo.
+            {formatNumber(summary.superficie_total_ha, 2)} ha totales · Parcelas SIGPAC, mapa satélite, horas de trabajo y tiempo.
           </p>
         </div>
 
@@ -604,13 +538,6 @@ export default function TuExplotacionPage() {
             <Plus className="w-4 h-4" />
             Parcela manual
           </button>
-          <Link
-            href="/cuentas"
-            className="min-h-[46px] px-4 rounded-xl bg-white hover:bg-[#F3EFEA] border-2 border-[#4A1942] text-[#4A1942] font-extrabold text-sm inline-flex items-center gap-1.5"
-          >
-            <Wallet className="w-4 h-4" />
-            Ir a Cuentas
-          </Link>
         </div>
       </section>
 
@@ -659,54 +586,6 @@ export default function TuExplotacionPage() {
       {/* ===================================================================== */}
       {activeTab === "parcelas" && (
         <div className="space-y-6">
-          {/* Resumen clicable superior */}
-          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <button
-              type="button"
-              onClick={() =>
-                openTraceability("Beneficio total", "Todos los apuntes confirmados", summary.all_transaction_ids)
-              }
-              className="bg-[#4A1942] hover:bg-[#381132] text-white rounded-2xl p-5 text-left cursor-pointer shadow-sm"
-            >
-              <p className="text-xs font-extrabold uppercase tracking-wide text-[#F2C94C]">
-                Beneficio
-              </p>
-              <p className="text-3xl font-black mt-1">{formatEuro(summary.dinero_limpio)}</p>
-              <p className="text-xs font-bold text-purple-100 mt-1.5 flex items-center gap-1">
-                {formatEuro(summary.dinero_limpio_por_ha)}/ha · {formatNumber(summary.superficie_total_ha)} ha{" "}
-                <ChevronRight className="w-4 h-4" />
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                openTraceability("Ingresos", "Ventas de cosecha y ayudas confirmadas", summary.ingresos_transaction_ids)
-              }
-              className="bg-white hover:bg-emerald-50 border-2 border-[#DFD6CC] rounded-2xl p-5 text-left cursor-pointer"
-            >
-              <p className="text-xs font-extrabold uppercase tracking-wide text-[#1E6B43]">Ingresos</p>
-              <p className="text-3xl font-black text-stone-950 mt-1">{formatEuro(summary.total_ingresos)}</p>
-              <p className="text-xs font-bold text-stone-600 mt-1.5 flex items-center gap-1">
-                Ver {summary.ingresos_transaction_ids.length} cobros <ChevronRight className="w-4 h-4" />
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                openTraceability("Gastos", "Facturas, jornales y gastos confirmados", summary.gastos_transaction_ids)
-              }
-              className="bg-white hover:bg-red-50 border-2 border-[#DFD6CC] rounded-2xl p-5 text-left cursor-pointer"
-            >
-              <p className="text-xs font-extrabold uppercase tracking-wide text-[#B91C1C]">Gastos</p>
-              <p className="text-3xl font-black text-stone-950 mt-1">{formatEuro(summary.total_gastos)}</p>
-              <p className="text-xs font-bold text-stone-600 mt-1.5 flex items-center gap-1">
-                Coste: {formatEuro(summary.coste_real_por_ha)}/ha <ChevronRight className="w-4 h-4" />
-              </p>
-            </button>
-          </section>
-
           {/* Formulario nueva parcela */}
           {showParcelForm && (
             <form
@@ -769,8 +648,6 @@ export default function TuExplotacionPage() {
               }}
               onSelectParcel={(p) => handleSelectParcelInMap(p, false)}
               onSelectParcelGroup={(grp) => handleSelectGroupInMap(grp, false)}
-              onOpenParcelAccounts={handleOpenParcelAccounts}
-              onOpenGroupAccounts={handleOpenGroupAccounts}
               onOpenParcelActivities={handleOpenParcelActivities}
               onOpenGroupActivities={handleOpenGroupActivities}
               onRenameParcel={openRenameSingle}
@@ -866,15 +743,10 @@ export default function TuExplotacionPage() {
           ) : groupByName ? (
             parcelGroups.map((grp) => {
               const isMulti = grp.parcels.length > 1;
-              const isLoss = grp.dinero_limpio < 0;
               const grpIds = grp.parcels.map((item) => item.parcel_id);
               const isSelected =
                 grpIds.length > 0 && grpIds.some((id) => selectedParcelIds.includes(id));
               const isExpanded = Boolean(expandedGroups[grp.key]);
-              const barWidth = Math.max(
-                5,
-                Math.round((Math.abs(grp.dinero_limpio) / maxAbsParcel) * 100)
-              );
 
               if (!isMulti) {
                 const p = grp.parcels[0];
@@ -909,44 +781,21 @@ export default function TuExplotacionPage() {
                           </span>
                         )}
                       </div>
-                      <span
-                        className={`text-xl font-black ${
-                          isLoss ? "text-[#B91C1C]" : "text-stone-950"
-                        }`}
-                      >
-                        {formatEuro(p.dinero_limpio)}
+                      <span className="text-lg font-black text-[#4A1942] shrink-0">
+                        {formatNumber(p.hectares, 2)} ha
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                       <span className="font-semibold text-stone-600">
-                        {p.crop_type} · {formatNumber(p.hectares, 2)} ha ·{" "}
-                        {formatEuro(p.dinero_limpio_por_ha)}/ha
+                        {p.crop_type} · {formatNumber(p.hectares, 2)} ha
+                        {p.labor_hours > 0 ? ` · ${formatNumber(p.labor_hours, 1)} h registradas` : ""}
                         {p.sigpac_ref ? ` · SIGPAC ${p.sigpac_ref}` : ""}
                         {p.sigpac_slope_pct !== null && p.sigpac_slope_pct !== undefined
                           ? ` · Pend. ${p.sigpac_slope_pct}%`
                           : ""}
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
-                            p.data_quality === "real"
-                              ? "bg-emerald-100 text-[#1E6B43]"
-                              : "bg-[#FEF9E7] text-amber-900 border border-[#E5C158]"
-                          }`}
-                        >
-                          {p.data_quality === "real" ? "Dato real" : "Estimado"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenParcelAccounts(p);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold cursor-pointer transition-colors"
-                        >
-                          Ver cuentas
-                        </button>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -984,15 +833,6 @@ export default function TuExplotacionPage() {
                           Eliminar
                         </button>
                       </div>
-                    </div>
-
-                    <div className="w-full h-2.5 bg-[#F3EFEA] rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${
-                          isLoss ? "bg-[#B91C1C]" : "bg-[#1E6B43]"
-                        }`}
-                        style={{ width: `${barWidth}%` }}
-                      />
                     </div>
                   </div>
                 );
@@ -1034,30 +874,17 @@ export default function TuExplotacionPage() {
                         </span>
                       )}
                     </div>
-                    <span
-                      className={`text-xl font-black ${
-                        isLoss ? "text-[#B91C1C]" : "text-stone-950"
-                      }`}
-                    >
-                      {formatEuro(grp.dinero_limpio)}
+                    <span className="text-lg font-black text-[#4A1942] shrink-0">
+                      {formatNumber(grp.hectares, 2)} ha
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <span className="font-semibold text-stone-600">
-                      {grp.crop_types.join(", ")} · {formatNumber(grp.hectares, 2)} ha totales ·{" "}
-                      {formatEuro(grp.dinero_limpio_por_ha)}/ha
+                      {grp.crop_types.join(", ")} · {formatNumber(grp.hectares, 2)} ha totales
+                      {grp.labor_hours > 0 ? ` · ${formatNumber(grp.labor_hours, 1)} h registradas` : ""}
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
-                          grp.data_quality === "real"
-                            ? "bg-emerald-100 text-[#1E6B43]"
-                            : "bg-[#FEF9E7] text-amber-900 border border-[#E5C158]"
-                        }`}
-                      >
-                        {grp.data_quality === "real" ? "Dato real" : "Estimado"}
-                      </span>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1075,16 +902,6 @@ export default function TuExplotacionPage() {
                           <ChevronRight className="w-3.5 h-3.5" />
                         )}
                         {isExpanded ? "Ocultar recintos" : `Ver ${grp.parcels.length} recintos`}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenGroupAccounts(grp.name, grp.parcels);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold cursor-pointer transition-colors"
-                      >
-                        Ver cuentas
                       </button>
                       <button
                         type="button"
@@ -1112,15 +929,6 @@ export default function TuExplotacionPage() {
                     </div>
                   </div>
 
-                  <div className="w-full h-2.5 bg-[#F3EFEA] rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${
-                        isLoss ? "bg-[#B91C1C]" : "bg-[#1E6B43]"
-                      }`}
-                      style={{ width: `${barWidth}%` }}
-                    />
-                  </div>
-
                   {isExpanded && (
                     <div
                       onClick={(e) => e.stopPropagation()}
@@ -1137,10 +945,10 @@ export default function TuExplotacionPage() {
                               {sub.sigpac_ref ? `SIGPAC ${sub.sigpac_ref}` : `Parcela #${sub.parcel_id}`}
                             </p>
                             <p className="font-semibold text-stone-600">
-                              {sub.crop_type} · {formatNumber(sub.hectares, 2)} ha · Beneficio:{" "}
-                              <strong className={sub.dinero_limpio < 0 ? "text-[#B91C1C]" : "text-stone-900"}>
-                                {formatEuro(sub.dinero_limpio)}
-                              </strong>
+                              {sub.crop_type} · {formatNumber(sub.hectares, 2)} ha
+                              {sub.sigpac_slope_pct !== null && sub.sigpac_slope_pct !== undefined
+                                ? ` · Pend. ${sub.sigpac_slope_pct}%`
+                                : ""}
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1185,9 +993,7 @@ export default function TuExplotacionPage() {
             })
           ) : (
             by_parcel.map((p) => {
-              const isLoss = p.dinero_limpio < 0;
               const isSelected = selectedParcelIds.includes(p.parcel_id);
-              const barWidth = Math.max(5, Math.round((Math.abs(p.dinero_limpio) / maxAbsParcel) * 100));
               return (
                 <div
                   key={p.parcel_id}
@@ -1219,43 +1025,21 @@ export default function TuExplotacionPage() {
                         </span>
                       )}
                     </div>
-                    <span
-                      className={`text-xl font-black ${
-                        isLoss ? "text-[#B91C1C]" : "text-stone-950"
-                      }`}
-                    >
-                      {formatEuro(p.dinero_limpio)}
+                    <span className="text-lg font-black text-[#4A1942] shrink-0">
+                      {formatNumber(p.hectares, 2)} ha
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <span className="font-semibold text-stone-600">
-                      {p.crop_type} · {formatNumber(p.hectares, 2)} ha · {formatEuro(p.dinero_limpio_por_ha)}/ha
+                      {p.crop_type} · {formatNumber(p.hectares, 2)} ha
+                      {p.labor_hours > 0 ? ` · ${formatNumber(p.labor_hours, 1)} h registradas` : ""}
                       {p.sigpac_ref ? ` · SIGPAC ${p.sigpac_ref}` : ""}
                       {p.sigpac_slope_pct !== null && p.sigpac_slope_pct !== undefined
                         ? ` · Pend. ${p.sigpac_slope_pct}%`
                         : ""}
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
-                          p.data_quality === "real"
-                            ? "bg-emerald-100 text-[#1E6B43]"
-                            : "bg-[#FEF9E7] text-amber-900 border border-[#E5C158]"
-                        }`}
-                      >
-                        {p.data_quality === "real" ? "Dato real" : "Estimado"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenParcelAccounts(p);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#4A1942] hover:text-white border border-[#4A1942]/40 text-[#4A1942] text-xs font-extrabold cursor-pointer transition-colors"
-                      >
-                        Ver cuentas
-                      </button>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1293,31 +1077,11 @@ export default function TuExplotacionPage() {
                       </button>
                     </div>
                   </div>
-
-                  <div className="w-full h-2.5 bg-[#F3EFEA] rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${
-                        isLoss ? "bg-[#B91C1C]" : "bg-[#1E6B43]"
-                      }`}
-                      style={{ width: `${barWidth}%` }}
-                    />
-                  </div>
                 </div>
               );
             })
           )}
         </div>
-
-        {/* Explicación automática si alguna parcela pierde dinero */}
-        {negative_parcel_alerts.map((alert) => (
-          <div
-            key={alert.parcel_id}
-            className="bg-[#F3EFEA] border-2 border-[#DFD6CC] rounded-2xl p-4 space-y-1"
-          >
-            <p className="text-lg font-black text-[#B91C1C]">{alert.title}</p>
-            <p className="text-base font-semibold text-stone-800">{alert.explanation}</p>
-          </div>
-        ))}
       </section>
         </div>
       )}
@@ -1353,7 +1117,7 @@ export default function TuExplotacionPage() {
                   className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-[#F3EFEA] border-2 border-[#4A1942] text-[#4A1942] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Settings2 className="w-4 h-4" />
-                  {showProfileForm ? "Ocultar perfil" : "Editar ahorros y horas"}
+                  {showProfileForm ? "Ocultar perfil" : "Editar mi perfil y horas"}
                 </button>
                 {activeCompany?.enable_decisions && (
                   <Link
@@ -1411,16 +1175,16 @@ export default function TuExplotacionPage() {
             </div>
           </section>
 
-          {/* Formulario de ahorros y horas libres */}
+          {/* Formulario de perfil y horas libres */}
           {showProfileForm && (
             <form
               onSubmit={handleSaveProfile}
               className="bg-white border-2 border-[#4A1942] rounded-2xl p-5 space-y-4 shadow-sm"
             >
               <h3 className="text-lg font-black text-stone-950">
-                Tu economía familiar y tiempo disponible
+                Tu perfil y tiempo disponible
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-extrabold text-stone-700 mb-1">Tu nombre</label>
                   <input
@@ -1428,21 +1192,6 @@ export default function TuExplotacionPage() {
                     value={profileDraft.farmer_name || ""}
                     onChange={(e) => setProfileDraft({ ...profileDraft, farmer_name: e.target.value })}
                     className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-extrabold text-stone-700 mb-1">
-                    Ahorros disponibles (€)
-                  </label>
-                  <input
-                    type="number"
-                    step="100"
-                    min="0"
-                    value={profileDraft.savings_eur ?? 0}
-                    onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, savings_eur: Number(e.target.value) })
-                    }
-                    className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold"
                   />
                 </div>
                 <div>
@@ -1869,21 +1618,11 @@ export default function TuExplotacionPage() {
             </div>
 
             <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-xl p-3.5 text-sm font-semibold text-stone-800 space-y-1">
-              {parcelToDelete.transaction_ids.length > 0 ? (
-                <p>
-                  Esta parcela tiene{" "}
-                  <strong className="text-stone-950">
-                    {parcelToDelete.transaction_ids.length} apunte(s) económico(s)
-                  </strong>{" "}
-                  vinculado(s). <strong>No se borrarán tus facturas ni cobros</strong>: pasarán a
-                  quedar como apuntes generales de la explotación.
-                </p>
-              ) : (
-                <p>
-                  Se eliminará la parcela y su contorno del visor SIGPAC. Esta acción no se puede
-                  deshacer.
-                </p>
-              )}
+              <p>
+                Se eliminará la parcela y su contorno del visor SIGPAC. Si tenía apuntes vinculados
+                en <strong>Cuentas</strong>, no se borrarán: quedarán como apuntes generales de la
+                explotación.
+              </p>
             </div>
 
             {deleteParcelError && (
@@ -1918,16 +1657,6 @@ export default function TuExplotacionPage() {
           </div>
         </div>
       )}
-
-      <TraceabilityDrawer
-        open={drawerOpen}
-        title={drawerTitle}
-        subtitle={drawerSubtitle}
-        loading={drawerLoading}
-        transactions={drawerTxs}
-        onClose={() => setDrawerOpen(false)}
-        onDelete={handleDeleteFromDrawer}
-      />
 
       <ParcelActivitiesDrawer
         open={activitiesDrawerOpen}
