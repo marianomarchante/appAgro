@@ -11,28 +11,26 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Droplets,
   ExternalLink,
-  FlaskConical,
   Inbox,
-  Leaf,
   Loader2,
   MapPin,
   Pencil,
   Plus,
   Printer,
-  Scissors,
   Sparkles,
-  Sprout,
-  Tractor,
   Trash2,
-  Wheat,
-  Wrench,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import { formatEuro, formatNumber } from "@/lib/format";
+import {
+  LABOR_ICON_CATALOG,
+  LABOR_ICON_LEGEND_ORDER,
+  getLaborIconMeta,
+  type LaborIconMeta,
+} from "@/components/LaborIcons";
 import type {
   Parcel,
   PlannedTask,
@@ -74,161 +72,25 @@ function formatHalfHour(hours: number): string {
     : `${hours.toFixed(1).replace(".", ",")} h`;
 }
 
-type LaborColorKey =
-  | "arado"
-  | "poda"
-  | "tratamiento"
-  | "abonado"
-  | "riego"
-  | "cosecha"
-  | "siembra"
-  | "labor";
-
-interface LaborColorMeta {
-  key: LaborColorKey;
-  label: string;
-  chipCls: string;
-  barCls: string;
-  dotCls: string;
-  badgeCls: string;
-  icon: React.ComponentType<{ className?: string }>;
+interface GroupedDayIcon {
+  meta: LaborIconMeta;
+  count: number;
+  titles: string[];
 }
 
-const LABOR_COLOR_PALETTE: Record<LaborColorKey, LaborColorMeta> = {
-  arado: {
-    key: "arado",
-    label: "Arado / Laboreo",
-    chipCls: "bg-amber-100 text-amber-950 border-amber-400",
-    barCls: "bg-amber-700",
-    dotCls: "bg-amber-700",
-    badgeCls: "bg-amber-100 text-amber-950 border-amber-400",
-    icon: Tractor,
-  },
-  poda: {
-    key: "poda",
-    label: "Poda / Restos",
-    chipCls: "bg-purple-100 text-[#4A1942] border-purple-400",
-    barCls: "bg-[#4A1942]",
-    dotCls: "bg-[#4A1942]",
-    badgeCls: "bg-purple-100 text-[#4A1942] border-purple-400",
-    icon: Scissors,
-  },
-  tratamiento: {
-    key: "tratamiento",
-    label: "Tratamiento",
-    chipCls: "bg-rose-100 text-rose-950 border-rose-400",
-    barCls: "bg-rose-600",
-    dotCls: "bg-rose-600",
-    badgeCls: "bg-rose-100 text-rose-950 border-rose-400",
-    icon: FlaskConical,
-  },
-  abonado: {
-    key: "abonado",
-    label: "Abonado",
-    chipCls: "bg-emerald-100 text-[#1E6B43] border-emerald-400",
-    barCls: "bg-[#1E6B43]",
-    dotCls: "bg-[#1E6B43]",
-    badgeCls: "bg-emerald-100 text-[#1E6B43] border-emerald-400",
-    icon: Leaf,
-  },
-  riego: {
-    key: "riego",
-    label: "Riego",
-    chipCls: "bg-sky-100 text-sky-950 border-sky-400",
-    barCls: "bg-sky-600",
-    dotCls: "bg-sky-600",
-    badgeCls: "bg-sky-100 text-sky-950 border-sky-400",
-    icon: Droplets,
-  },
-  cosecha: {
-    key: "cosecha",
-    label: "Cosecha",
-    chipCls: "bg-orange-100 text-orange-950 border-orange-400",
-    barCls: "bg-orange-500",
-    dotCls: "bg-orange-500",
-    badgeCls: "bg-orange-100 text-orange-950 border-orange-400",
-    icon: Wheat,
-  },
-  siembra: {
-    key: "siembra",
-    label: "Siembra / Injerto",
-    chipCls: "bg-teal-100 text-teal-950 border-teal-400",
-    barCls: "bg-teal-600",
-    dotCls: "bg-teal-600",
-    badgeCls: "bg-teal-100 text-teal-950 border-teal-400",
-    icon: Sprout,
-  },
-  labor: {
-    key: "labor",
-    label: "Otra labor",
-    chipCls: "bg-indigo-100 text-indigo-950 border-indigo-400",
-    barCls: "bg-indigo-600",
-    dotCls: "bg-indigo-600",
-    badgeCls: "bg-indigo-100 text-indigo-950 border-indigo-400",
-    icon: Wrench,
-  },
-};
-
-const LEGEND_ORDER: LaborColorKey[] = [
-  "arado",
-  "poda",
-  "tratamiento",
-  "abonado",
-  "riego",
-  "cosecha",
-  "siembra",
-  "labor",
-];
-
-function getTaskColorMeta(task: PlannedTask): LaborColorMeta {
-  if (task.task_kind === "tratamiento") return LABOR_COLOR_PALETTE.tratamiento;
-  if (task.task_kind === "abonado") return LABOR_COLOR_PALETTE.abonado;
-  if (task.task_kind === "riego") return LABOR_COLOR_PALETTE.riego;
-  if (task.task_kind === "cosecha") return LABOR_COLOR_PALETTE.cosecha;
-
-  const norm = `${task.title || ""} ${task.product_or_detail || ""}`
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-
-  if (
-    norm.includes("arad") ||
-    norm.includes("arand") ||
-    norm.includes("laboreo") ||
-    norm.includes("cultivador") ||
-    norm.includes("chisel") ||
-    norm.includes("vertedera") ||
-    norm.includes("rulado") ||
-    norm.includes("empac") ||
-    norm.includes("suelo")
-  ) {
-    return LABOR_COLOR_PALETTE.arado;
+function groupDayTasksByIcon(dayTasks: PlannedTask[]): GroupedDayIcon[] {
+  const map = new Map<string, GroupedDayIcon>();
+  for (const t of dayTasks) {
+    const meta = getLaborIconMeta(t);
+    const existing = map.get(meta.key);
+    if (existing) {
+      existing.count += 1;
+      existing.titles.push(t.title);
+    } else {
+      map.set(meta.key, { meta, count: 1, titles: [t.title] });
+    }
   }
-  if (
-    norm.includes("poda") ||
-    norm.includes("sarment") ||
-    norm.includes("ramon") ||
-    norm.includes("restos") ||
-    norm.includes("desbrote") ||
-    norm.includes("desvaret") ||
-    norm.includes("chupon") ||
-    norm.includes("rebrot") ||
-    norm.includes("atado") ||
-    norm.includes("emparrad")
-  ) {
-    return LABOR_COLOR_PALETTE.poda;
-  }
-  if (
-    norm.includes("siembr") ||
-    norm.includes("sementer") ||
-    norm.includes("plantac") ||
-    norm.includes("injert") ||
-    norm.includes("marras") ||
-    norm.includes("reposic")
-  ) {
-    return LABOR_COLOR_PALETTE.siembra;
-  }
-  return LABOR_COLOR_PALETTE.labor;
+  return Array.from(map.values());
 }
 
 const QUICK_TASK_PRESETS: Array<{ label: string; kind: PlannedTaskKind }> = [
@@ -940,18 +802,21 @@ export default function PlaningMensualPage() {
           </button>
         </div>
 
-        {/* Leyenda de colores por labor */}
+        {/* Leyenda de iconos representativos por labor */}
         <div className="px-3 sm:px-5 py-2.5 bg-[#FAF8F5] border-b border-[#EFEAE3] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            {LEGEND_ORDER.map((k) => {
-              const meta = LABOR_COLOR_PALETTE[k];
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+            {LABOR_ICON_LEGEND_ORDER.map((k) => {
+              const meta = LABOR_ICON_CATALOG[k];
+              const Icon = meta.icon;
               return (
                 <span
                   key={k}
                   className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-stone-700"
                 >
-                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.dotCls}`} />
-                  {meta.label}
+                  <span className="w-6 h-6 rounded-lg bg-white border border-[#DFD6CC] inline-flex items-center justify-center shrink-0">
+                    <Icon className={`w-3.5 h-3.5 ${meta.strokeCls}`} />
+                  </span>
+                  {meta.shortLabel}
                 </span>
               );
             })}
@@ -1000,6 +865,7 @@ export default function PlaningMensualPage() {
                 }
 
                 const dayTasks = tasksByDay.get(dayNum) ?? [];
+                const groupedIcons = groupDayTasksByIcon(dayTasks);
                 const isToday =
                   campaignYear === currentYear &&
                   activeMonth === currentMonth &&
@@ -1013,7 +879,7 @@ export default function PlaningMensualPage() {
                     type="button"
                     onClick={() => setSelectedDayModal(dayNum)}
                     aria-label={`${dayNum} de ${activeMonthMeta.full}, ${dayTasks.length} labores`}
-                    className={`min-h-[76px] sm:min-h-[112px] p-1.5 sm:p-2 text-left flex flex-col justify-between gap-1 cursor-pointer transition-colors relative focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#4A1942] ${
+                    className={`min-h-[82px] sm:min-h-[112px] p-1.5 sm:p-2 text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-colors relative focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#4A1942] ${
                       isToday
                         ? "bg-[#FEF9E7]/85 hover:bg-[#FEF9E7]"
                         : hasTasks
@@ -1023,7 +889,7 @@ export default function PlaningMensualPage() {
                         : "bg-white hover:bg-[#FAF8F5]"
                     }`}
                   >
-                    {/* Número de día + contador móvil */}
+                    {/* Número de día */}
                     <div className="flex items-center justify-between gap-1 w-full">
                       <span
                         className={`w-7 h-7 rounded-full flex items-center justify-center text-xs sm:text-sm font-black shrink-0 ${
@@ -1037,56 +903,66 @@ export default function PlaningMensualPage() {
                         {dayNum}
                       </span>
                       {hasTasks && (
-                        <span className="text-[10px] font-black text-stone-500 sm:hidden">
+                        <span className="text-[10px] font-black text-stone-400 hidden sm:inline">
                           {dayTasks.length}
                         </span>
                       )}
                     </div>
 
-                    {/* Indicadores de labores por color */}
+                    {/* Iconos representativos de cada labor (trazo de color suave sobre pastilla neutra) */}
                     {hasTasks && (
                       <>
-                        {/* Vista móvil: barras de color compactas */}
-                        <div className="flex flex-col gap-1 w-full sm:hidden">
-                          {dayTasks.slice(0, 3).map((t) => {
-                            const cm = getTaskColorMeta(t);
+                        {/* Móvil: iconos limpios agrupados con contador ×N si se repiten */}
+                        <div className="flex flex-wrap items-center gap-1 w-full sm:hidden">
+                          {groupedIcons.slice(0, 4).map((g) => {
+                            const Icon = g.meta.icon;
                             return (
-                              <div
-                                key={t.uid || `${t.source_type}-${t.id}`}
-                                className={`h-2 rounded-full w-full ${cm.barCls}`}
-                                title={t.title}
-                              />
+                              <span
+                                key={g.meta.key}
+                                title={g.titles.join(" · ")}
+                                className="relative w-7 h-7 rounded-lg bg-[#FAF8F5] border border-[#E5DDD3] inline-flex items-center justify-center"
+                              >
+                                <Icon className={`w-4 h-4 ${g.meta.strokeCls}`} />
+                                {g.count > 1 && (
+                                  <span className="absolute -top-1.5 -right-1.5 min-w-[15px] h-[15px] px-0.5 rounded-full bg-[#4A1942] text-white text-[9px] font-black flex items-center justify-center leading-none">
+                                    {g.count}
+                                  </span>
+                                )}
+                              </span>
                             );
                           })}
-                          {dayTasks.length > 3 && (
-                            <span className="text-[9px] font-black text-stone-600 leading-none text-right">
-                              +{dayTasks.length - 3}
+                          {groupedIcons.length > 4 && (
+                            <span className="text-[10px] font-black text-[#4A1942]">
+                              +{groupedIcons.length - 4}
                             </span>
                           )}
                         </div>
 
-                        {/* Vista tablet/escritorio: píldoras de color con el nombre de la labor */}
+                        {/* Tablet / Escritorio: icono representativo + nombre corto limpio */}
                         <div className="hidden sm:flex flex-col gap-1 w-full min-w-0">
-                          {dayTasks.slice(0, 3).map((t) => {
-                            const cm = getTaskColorMeta(t);
+                          {groupedIcons.slice(0, 3).map((g) => {
+                            const Icon = g.meta.icon;
                             return (
                               <div
-                                key={t.uid || `${t.source_type}-${t.id}`}
-                                className={`px-1.5 py-0.5 rounded-md border text-[10px] leading-tight font-black truncate flex items-center gap-1 ${cm.chipCls}`}
-                                title={`${t.title}${
-                                  t.parcel_group_name ? ` · ${t.parcel_group_name}` : ""
-                                }`}
+                                key={g.meta.key}
+                                title={g.titles.join(" · ")}
+                                className="px-1.5 py-0.5 rounded-lg bg-[#FAF8F5] border border-[#E5DDD3] text-stone-800 text-[11px] leading-tight font-extrabold flex items-center justify-between gap-1 min-w-0"
                               >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${cm.dotCls}`}
-                                />
-                                <span className="truncate">{t.title}</span>
+                                <span className="inline-flex items-center gap-1.5 min-w-0">
+                                  <Icon className={`w-3.5 h-3.5 shrink-0 ${g.meta.strokeCls}`} />
+                                  <span className="truncate">{g.meta.shortLabel}</span>
+                                </span>
+                                {g.count > 1 && (
+                                  <span className="text-[10px] font-black text-[#4A1942] shrink-0">
+                                    ×{g.count}
+                                  </span>
+                                )}
                               </div>
                             );
                           })}
-                          {dayTasks.length > 3 && (
+                          {groupedIcons.length > 3 && (
                             <span className="text-[10px] font-black text-[#4A1942] px-1">
-                              +{dayTasks.length - 3} más
+                              +{groupedIcons.length - 3} más
                             </span>
                           )}
                         </div>
@@ -1107,15 +983,16 @@ export default function PlaningMensualPage() {
                 Sin día concreto en {activeMonthMeta.full} ({undatedTasks.length}):
               </span>
               {undatedTasks.slice(0, 5).map((t) => {
-                const cm = getTaskColorMeta(t);
+                const im = getLaborIconMeta(t);
+                const Icon = im.icon;
                 return (
                   <button
                     key={t.uid || `${t.source_type}-${t.id}`}
                     type="button"
                     onClick={() => setSelectedDayModal("undated")}
-                    className={`px-2.5 py-1 rounded-full border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${cm.chipCls}`}
+                    className="px-2.5 py-1 rounded-full bg-white border border-[#DFD6CC] hover:border-[#4A1942] text-stone-800 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${cm.dotCls}`} />
+                    <Icon className={`w-3.5 h-3.5 shrink-0 ${im.strokeCls}`} />
                     <span className="truncate max-w-[180px]">{t.title}</span>
                   </button>
                 );
@@ -1222,8 +1099,8 @@ export default function PlaningMensualPage() {
                 </div>
               ) : (
                 modalDayTasks.map((t) => {
-                  const cm = getTaskColorMeta(t);
-                  const Icon = cm.icon;
+                  const im = getLaborIconMeta(t);
+                  const Icon = im.icon;
                   const isDone = t.status === "hecha";
                   const isPlanned = t.editable;
 
@@ -1233,58 +1110,61 @@ export default function PlaningMensualPage() {
                       className="rounded-2xl border-2 border-[#EFEAE3] bg-[#FAF8F5] p-3.5 sm:p-4 space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2.5">
-                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                          {isPlanned ? (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleDone(t)}
-                              className={`mt-0.5 w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 cursor-pointer ${
-                                isDone
-                                  ? "bg-[#1E6B43] border-[#1E6B43] text-white"
-                                  : "bg-white border-stone-400 text-transparent hover:border-[#4A1942]"
-                              }`}
-                              title={isDone ? "Marcar como pendiente" : "Marcar como hecha"}
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <div
-                              className={`mt-0.5 w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                                t.pending_confirmation
-                                  ? "bg-amber-100 border-amber-500 text-amber-900"
-                                  : "bg-[#1E6B43] border-[#1E6B43] text-white"
-                              }`}
-                              title={
-                                t.pending_confirmation
-                                  ? "Pendiente de confirmar en Contar"
-                                  : `Incorporado desde ${t.source_label}`
-                              }
-                            >
-                              {t.pending_confirmation ? (
-                                <Inbox className="w-3.5 h-3.5" />
-                              ) : (
-                                <Check className="w-3.5 h-3.5" />
-                              )}
-                            </div>
-                          )}
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <div className="w-10 h-10 rounded-xl bg-white border border-[#DFD6CC] flex items-center justify-center shrink-0 mt-0.5">
+                            <Icon className={`w-5 h-5 ${im.strokeCls}`} />
+                          </div>
 
                           <div className="min-w-0 flex-1 space-y-1">
-                            <p
-                              className={`text-base font-black leading-snug ${
-                                isPlanned && isDone
-                                  ? "line-through text-stone-500"
-                                  : "text-stone-950"
-                              }`}
-                            >
-                              {t.title}
-                            </p>
+                            <div className="flex items-start justify-between gap-2">
+                              <p
+                                className={`text-base font-black leading-snug ${
+                                  isPlanned && isDone
+                                    ? "line-through text-stone-500"
+                                    : "text-stone-950"
+                                }`}
+                              >
+                                {t.title}
+                              </p>
+                              {isPlanned ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleDone(t)}
+                                  className={`mt-0.5 w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 cursor-pointer ${
+                                    isDone
+                                      ? "bg-[#1E6B43] border-[#1E6B43] text-white"
+                                      : "bg-white border-stone-400 text-transparent hover:border-[#4A1942]"
+                                  }`}
+                                  title={isDone ? "Marcar como pendiente" : "Marcar como hecha"}
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                              ) : (
+                                <div
+                                  className={`mt-0.5 w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                    t.pending_confirmation
+                                      ? "bg-amber-100 border-amber-500 text-amber-900"
+                                      : "bg-[#1E6B43] border-[#1E6B43] text-white"
+                                  }`}
+                                  title={
+                                    t.pending_confirmation
+                                      ? "Pendiente de confirmar en Contar"
+                                      : `Incorporado desde ${t.source_label}`
+                                  }
+                                >
+                                  {t.pending_confirmation ? (
+                                    <Inbox className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5" />
+                                  )}
+                                </div>
+                              )}
+                            </div>
 
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[11px] font-black border inline-flex items-center gap-1 ${cm.badgeCls}`}
-                              >
-                                <Icon className="w-3 h-3" />
-                                {cm.label}
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-black border bg-white border-[#DFD6CC] text-stone-800 inline-flex items-center gap-1">
+                                <Icon className={`w-3 h-3 ${im.strokeCls}`} />
+                                {im.label}
                               </span>
 
                               <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-white border border-[#DFD6CC] text-[#4A1942]">

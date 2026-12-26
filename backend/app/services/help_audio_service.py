@@ -100,8 +100,8 @@ HELP_SECTIONS: dict[str, dict[str, str]] = {
             "fitosanitarios, abonados, riegos y cosechas incorporados desde Inicio, Contar y el Cuaderno Digital, "
             "junto con las tareas que programes. "
             "Puedes cambiar de mes deslizando el calendario con el dedo a izquierda o derecha, o con las flechas "
-            "superiores. Cada tipo de labor aparece con su color en el día correspondiente, y al pulsar cualquier "
-            "día se abre una ventana con el detalle completo y la opción de añadir o editar tareas."
+            "superiores. Cada labor aparece representada por su propio icono en el día correspondiente, y al pulsar "
+            "cualquier día se abre una ventana con el detalle completo y la opción de añadir o editar tareas."
         ),
     },
     "estudios": {
