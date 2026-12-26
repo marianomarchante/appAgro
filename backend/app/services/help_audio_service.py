@@ -96,12 +96,12 @@ HELP_SECTIONS: dict[str, dict[str, str]] = {
         "route": "/planing",
         "title": "Planing mensual",
         "script": (
-            "En Planing mensual ves reunidas de enero a diciembre todas las labores, tratamientos fitosanitarios, "
-            "abonados, riegos y cosechas que ya has incorporado desde Inicio, Contar o el Cuaderno Digital, "
-            "junto con las tareas que programes en el calendario, tanto para una finca concreta como para toda "
-            "tu explotación. "
-            "Puedes filtrar por finca, tipo de actividad u origen, ver los doce meses de un vistazo o entrar al "
-            "detalle de un mes, añadir tareas previstas, pedir sugerencias según tus cultivos e imprimir el planing."
+            "En Planing mensual ves el mes actual en formato calendario con todas las labores, tratamientos "
+            "fitosanitarios, abonados, riegos y cosechas incorporados desde Inicio, Contar y el Cuaderno Digital, "
+            "junto con las tareas que programes. "
+            "Puedes cambiar de mes deslizando el calendario con el dedo a izquierda o derecha, o con las flechas "
+            "superiores. Cada tipo de labor aparece con su color en el día correspondiente, y al pulsar cualquier "
+            "día se abre una ventana con el detalle completo y la opción de añadir o editar tareas."
         ),
     },
     "estudios": {
