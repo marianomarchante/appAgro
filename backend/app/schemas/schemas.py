@@ -346,9 +346,9 @@ class VoiceQueryAnswerAI(BaseModel):
         default_factory=list,
         description="Registros o fincas exactas encontradas en los datos reales de la explotación.",
     )
-    ruta_sugerida: Literal["", "/planing", "/cuaderno", "/radiografia", "/buzon", "/precios"] = Field(
+    ruta_sugerida: str = Field(
         default="",
-        description="Sección recomendada de la app donde el agricultor puede ampliar esta consulta.",
+        description="Sección recomendada de la app: /planing, /cuaderno, /radiografia, /buzon, /precios o '' si no aplica.",
     )
     texto_boton_ruta: str = Field(
         default="",
