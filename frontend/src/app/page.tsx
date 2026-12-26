@@ -707,8 +707,42 @@ export default function InicioPage() {
                 )}
               </div>
 
-              {/* Opción "Hablar nota" reforzada con desplegables de Cultivo, Labor, Finca y Horas */}
+              {/* Botón principal "Cuéntame..." justo debajo del tiempo + desplegables de Cultivo, Labor, Finca y Horas */}
               <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={recording ? stopRecording : startRecording}
+                  disabled={Boolean(voiceBusy) || savingDirect}
+                  className={`w-full min-h-[76px] px-5 py-3.5 rounded-2xl border-2 text-left flex items-center justify-between gap-3 shadow-sm cursor-pointer disabled:opacity-60 ${
+                    recording
+                      ? "bg-[#B91C1C] text-white border-red-900 animate-pulse"
+                      : "bg-[#4A1942] hover:bg-[#381132] text-white border-[#4A1942]"
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-full bg-[#F2C94C] text-[#381132] flex items-center justify-center shrink-0">
+                      {recording ? (
+                        <Square className="w-5 h-5 fill-[#381132]" />
+                      ) : (
+                        <Mic className="w-6 h-6" />
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-lg font-extrabold leading-tight">
+                        {recording ? "Enviar voz" : "Cuéntame..."}
+                      </p>
+                      <p className="text-xs font-semibold text-purple-100">
+                        {recording
+                          ? "Pulsa para terminar y procesar"
+                          : `Dictar nota (${selectedCropLabel})`}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-extrabold bg-white/15 px-3 py-1 rounded-full shrink-0">
+                    {recording ? `${recordSeconds}s · Parar` : "Dictar"}
+                  </span>
+                </button>
+
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
                   {/* Cultivo (recordado entre sesiones) */}
                   <div className="bg-[#FAF8F5] border-2 border-[#DFD6CC] rounded-2xl p-3 flex flex-col justify-between gap-1.5">
@@ -812,62 +846,25 @@ export default function InicioPage() {
                   </div>
                 </div>
 
-                {/* Botón principal Cuéntame.. + Guardado directo */}
-                <div className={`grid grid-cols-1 ${canDirectSave ? "sm:grid-cols-2" : ""} gap-3 items-stretch`}>
+                {canDirectSave && (
                   <button
                     type="button"
-                    onClick={recording ? stopRecording : startRecording}
-                    disabled={Boolean(voiceBusy) || savingDirect}
-                    className={`w-full min-h-[76px] px-5 py-3.5 rounded-2xl border-2 text-left flex items-center justify-between gap-3 shadow-sm cursor-pointer disabled:opacity-60 ${
-                      recording
-                        ? "bg-[#B91C1C] text-white border-red-900 animate-pulse"
-                        : "bg-[#4A1942] hover:bg-[#381132] text-white border-[#4A1942]"
-                    }`}
+                    onClick={handleDirectSave}
+                    disabled={savingDirect || Boolean(voiceBusy) || recording}
+                    className="w-full min-h-[56px] px-5 py-3 rounded-2xl bg-[#1E6B43] hover:bg-[#165334] text-white border-2 border-[#14472D] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors disabled:opacity-60"
                   >
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-11 h-11 rounded-full bg-[#F2C94C] text-[#381132] flex items-center justify-center shrink-0">
-                        {recording ? (
-                          <Square className="w-5 h-5 fill-[#381132]" />
-                        ) : (
-                          <Mic className="w-6 h-6" />
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-lg font-extrabold leading-tight">
-                          {recording ? "Enviar voz" : "Cuéntame.."}
-                        </p>
-                        <p className="text-xs font-semibold text-purple-100">
-                          {recording
-                            ? "Pulsa para terminar y procesar"
-                            : `Dictar nota (${selectedCropLabel})`}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-xs font-extrabold bg-white/15 px-3 py-1 rounded-full shrink-0">
-                      {recording ? `${recordSeconds}s · Parar` : "Dictar"}
+                    {savingDirect ? (
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    ) : (
+                      <Check className="w-5 h-5 shrink-0" />
+                    )}
+                    <span>
+                      {savingDirect
+                        ? "Guardando registro..."
+                        : `Guardar registro directamente (${directSaveLabel})`}
                     </span>
                   </button>
-
-                  {canDirectSave && (
-                    <button
-                      type="button"
-                      onClick={handleDirectSave}
-                      disabled={savingDirect || Boolean(voiceBusy) || recording}
-                      className="w-full min-h-[76px] px-5 py-3.5 rounded-2xl bg-[#1E6B43] hover:bg-[#165334] text-white border-2 border-[#14472D] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors disabled:opacity-60"
-                    >
-                      {savingDirect ? (
-                        <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                      ) : (
-                        <Check className="w-5 h-5 shrink-0" />
-                      )}
-                      <span>
-                        {savingDirect
-                          ? "Guardando registro..."
-                          : `Guardar directamente (${directSaveLabel})`}
-                      </span>
-                    </button>
-                  )}
-                </div>
+                )}
 
                 {hasVoiceHints && (
                   <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#FEF9E7] border border-[#E5C158] text-xs font-bold text-stone-800">
