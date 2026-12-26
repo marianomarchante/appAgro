@@ -4,7 +4,6 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3,
   BookOpen,
   Building2,
   CalendarDays,
@@ -12,11 +11,12 @@ import {
   Home,
   Loader2,
   LogOut,
-  MessageSquarePlus,
+  MapPinned,
   Shield,
   Sprout,
   TrendingUp,
   Volume2,
+  Wallet,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
@@ -29,13 +29,13 @@ import type { HealthResponse } from "@/types/agro";
 
 const NAV_ITEMS = [
   { href: "/", label: "Inicio", icon: Home },
-  { href: "/buzon", label: "Contar", icon: MessageSquarePlus },
-  { href: "/radiografia", label: "Explotación", icon: BarChart3 },
+  { href: "/cuentas", label: "Cuentas", icon: Wallet },
+  { href: "/radiografia", label: "Fincas", icon: MapPinned },
   { href: "/planing", label: "Planing", icon: CalendarDays },
   { href: "/cuaderno", label: "Cuaderno", icon: BookOpen },
+  { href: "/precios", label: "Precios", icon: TrendingUp },
   { href: "/estudios", label: "Cultivos", icon: Sprout },
   { href: "/simuladores", label: "Decisiones", icon: Compass },
-  { href: "/precios", label: "Precios", icon: TrendingUp },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {

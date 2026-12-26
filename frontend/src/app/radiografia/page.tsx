@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  CloudSun,
   Download,
   Layers,
   Loader2,
@@ -19,6 +20,7 @@ import {
   Settings2,
   Sprout,
   Trash2,
+  Wallet,
   Wrench,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -55,11 +57,15 @@ type RenameTarget =
   | { mode: "single"; parcel: ParcelOverview }
   | { mode: "group"; groupName: string; parcels: ParcelOverview[] };
 
+type FincasTab = "parcelas" | "horas" | "tiempo";
+
 export default function TuExplotacionPage() {
   const { user, activeCompany } = useAuth();
   const [overview, setOverview] = useState<FarmOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<FincasTab>("parcelas");
+  const [showAdvancedData, setShowAdvancedData] = useState(false);
 
   // Previsión del tiempo agrícola y parcela(s) seleccionada(s) en el visor SIGPAC
   const [weatherParcelId, setWeatherParcelId] = useState<number | null>(null);
@@ -538,8 +544,9 @@ export default function TuExplotacionPage() {
     summary,
     profile,
     by_parcel,
-    by_category,
     monthly_hours,
+    monthly_hours_source,
+    monthly_hours_year,
     negative_parcel_alerts,
   } = overview;
 
@@ -554,7 +561,7 @@ export default function TuExplotacionPage() {
     profile.free_hours_per_month * 1.2,
     ...monthly_hours.map((m) => m.hours)
   );
-  const expenseCategories = by_category.filter((c) => c.tx_type === "gasto");
+  const canShowDemoReset = by_parcel.length === 0 || user?.role === "admin";
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -568,16 +575,19 @@ export default function TuExplotacionPage() {
             <ArrowLeft className="w-4 h-4" />
             Inicio
           </Link>
-          <h2 className="text-3xl font-black text-stone-950 mt-0.5">Tu explotación</h2>
+          <h2 className="text-3xl font-black text-stone-950 mt-0.5">Fincas</h2>
           <p className="text-base text-stone-700 font-semibold">
-            Lo que te deja cada parcela esta campaña. Pulsa en cualquiera para ver sus cuentas exactas.
+            Tus parcelas SIGPAC, mapa satélite, horas reales de trabajo y previsión del tiempo.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setShowSigpacPanel((v) => !v)}
+            onClick={() => {
+              setActiveTab("parcelas");
+              setShowSigpacPanel((v) => !v);
+            }}
             className="min-h-[46px] px-4 rounded-xl bg-[#F2C94C] hover:bg-[#E5B83B] border-2 border-[#D4A72C] text-[#381132] font-black text-sm inline-flex items-center gap-1.5 cursor-pointer"
           >
             <MapPinned className="w-4 h-4" />
@@ -585,254 +595,203 @@ export default function TuExplotacionPage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowProfileForm((v) => !v)}
-            className="min-h-[46px] px-4 rounded-xl bg-white border-2 border-[#4A1942] text-[#4A1942] font-extrabold text-sm inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Settings2 className="w-4 h-4" />
-            Mis ahorros y horas
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowParcelForm((v) => !v)}
+            onClick={() => {
+              setActiveTab("parcelas");
+              setShowParcelForm((v) => !v);
+            }}
             className="min-h-[46px] px-4 rounded-xl bg-[#4A1942] text-white font-extrabold text-sm inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Parcela manual
           </button>
+          <Link
+            href="/cuentas"
+            className="min-h-[46px] px-4 rounded-xl bg-white hover:bg-[#F3EFEA] border-2 border-[#4A1942] text-[#4A1942] font-extrabold text-sm inline-flex items-center gap-1.5"
+          >
+            <Wallet className="w-4 h-4" />
+            Ir a Cuentas
+          </Link>
         </div>
       </section>
 
-      {/* Resumen clicable superior */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {/* 3 Pestañas limpias (sin scroll infinito) */}
+      <div className="flex flex-wrap gap-2 bg-white border-2 border-[#DFD6CC] rounded-2xl p-1.5 shadow-sm">
         <button
           type="button"
-          onClick={() =>
-            openTraceability("Beneficio total", "Todos los apuntes confirmados", summary.all_transaction_ids)
-          }
-          className="bg-[#4A1942] hover:bg-[#381132] text-white rounded-2xl p-5 text-left cursor-pointer shadow-sm"
+          onClick={() => setActiveTab("parcelas")}
+          className={`flex-1 min-w-[140px] min-h-[46px] px-4 rounded-xl font-black text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            activeTab === "parcelas"
+              ? "bg-[#4A1942] text-white shadow-sm"
+              : "text-stone-800 hover:bg-[#F3EFEA]"
+          }`}
         >
-          <p className="text-xs font-extrabold uppercase tracking-wide text-[#F2C94C]">
-            Beneficio
-          </p>
-          <p className="text-3xl font-black mt-1">{formatEuro(summary.dinero_limpio)}</p>
-          <p className="text-xs font-bold text-purple-100 mt-1.5 flex items-center gap-1">
-            {formatEuro(summary.dinero_limpio_por_ha)}/ha · {formatNumber(summary.superficie_total_ha)} ha{" "}
-            <ChevronRight className="w-4 h-4" />
-          </p>
+          <MapPinned className="w-4 h-4" />
+          Parcelas y Mapa ({parcelGroups.length})
         </button>
-
         <button
           type="button"
-          onClick={() =>
-            openTraceability("Ingresos", "Ventas de cosecha y ayudas confirmadas", summary.ingresos_transaction_ids)
-          }
-          className="bg-white hover:bg-emerald-50 border-2 border-[#DFD6CC] rounded-2xl p-5 text-left cursor-pointer"
+          onClick={() => setActiveTab("horas")}
+          className={`flex-1 min-w-[140px] min-h-[46px] px-4 rounded-xl font-black text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            activeTab === "horas"
+              ? "bg-[#4A1942] text-white shadow-sm"
+              : "text-stone-800 hover:bg-[#F3EFEA]"
+          }`}
         >
-          <p className="text-xs font-extrabold uppercase tracking-wide text-[#1E6B43]">Ingresos</p>
-          <p className="text-3xl font-black text-stone-950 mt-1">{formatEuro(summary.total_ingresos)}</p>
-          <p className="text-xs font-bold text-stone-600 mt-1.5 flex items-center gap-1">
-            Ver {summary.ingresos_transaction_ids.length} cobros <ChevronRight className="w-4 h-4" />
-          </p>
+          <Clock className="w-4 h-4" />
+          Horas y Perfil
         </button>
-
         <button
           type="button"
-          onClick={() =>
-            openTraceability("Gastos", "Facturas, jornales y gastos confirmados", summary.gastos_transaction_ids)
-          }
-          className="bg-white hover:bg-red-50 border-2 border-[#DFD6CC] rounded-2xl p-5 text-left cursor-pointer"
+          onClick={() => setActiveTab("tiempo")}
+          className={`flex-1 min-w-[140px] min-h-[46px] px-4 rounded-xl font-black text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            activeTab === "tiempo"
+              ? "bg-[#4A1942] text-white shadow-sm"
+              : "text-stone-800 hover:bg-[#F3EFEA]"
+          }`}
         >
-          <p className="text-xs font-extrabold uppercase tracking-wide text-[#B91C1C]">Gastos</p>
-          <p className="text-3xl font-black text-stone-950 mt-1">{formatEuro(summary.total_gastos)}</p>
-          <p className="text-xs font-bold text-stone-600 mt-1.5 flex items-center gap-1">
-            Coste: {formatEuro(summary.coste_real_por_ha)}/ha <ChevronRight className="w-4 h-4" />
-          </p>
+          <CloudSun className="w-4 h-4" />
+          Tiempo y Lluvias
         </button>
-      </section>
-
-      {/* Formulario desplegable: Mis ahorros y horas libres */}
-      {showProfileForm && (
-        <form
-          onSubmit={handleSaveProfile}
-          className="bg-white border-2 border-[#4A1942] rounded-2xl p-5 space-y-4 shadow-sm"
-        >
-          <h3 className="text-lg font-black text-stone-950">
-            Tu economía familiar y tiempo disponible (para calcular las 5 preguntas)
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-extrabold text-stone-700 mb-1">Tu nombre</label>
-              <input
-                type="text"
-                value={profileDraft.farmer_name || ""}
-                onChange={(e) => setProfileDraft({ ...profileDraft, farmer_name: e.target.value })}
-                className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-extrabold text-stone-700 mb-1">
-                Ahorros disponibles (€)
-              </label>
-              <input
-                type="number"
-                step="100"
-                min="0"
-                value={profileDraft.savings_eur ?? 0}
-                onChange={(e) => setProfileDraft({ ...profileDraft, savings_eur: Number(e.target.value) })}
-                className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-extrabold text-stone-700 mb-1">
-                Tus horas libres al mes
-              </label>
-              <input
-                type="number"
-                step="5"
-                min="5"
-                value={profileDraft.free_hours_per_month ?? 60}
-                onChange={(e) =>
-                  setProfileDraft({ ...profileDraft, free_hours_per_month: Number(e.target.value) })
-                }
-                className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-extrabold text-stone-700 mb-1">
-                ¿Tienes otro empleo?
-              </label>
-              <select
-                value={profileDraft.has_other_job ? "si" : "no"}
-                onChange={(e) =>
-                  setProfileDraft({ ...profileDraft, has_other_job: e.target.value === "si" })
-                }
-                className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-bold"
-              >
-                <option value="si">Sí, compagino con otro empleo</option>
-                <option value="no">No, dedicación exclusiva al campo</option>
-              </select>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={profileSaving}
-              className="min-h-[48px] px-6 rounded-xl bg-[#F2C94C] text-[#381132] font-black border-2 border-[#D4A72C] cursor-pointer"
-            >
-              {profileSaving ? "Guardando..." : "Guardar mis datos"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowProfileForm(false)}
-              className="min-h-[48px] px-4 rounded-xl border-2 border-[#DFD6CC] font-bold text-stone-700 cursor-pointer"
-            >
-              Cerrar
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Formulario nueva parcela */}
-      {showParcelForm && (
-        <form
-          onSubmit={handleCreateParcel}
-          className="bg-white border-2 border-[#4A1942] rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-4 gap-3"
-        >
-          <input
-            type="text"
-            required
-            placeholder="Nombre (ej. La Vega)"
-            value={newParcel.name}
-            onChange={(e) => setNewParcel({ ...newParcel, name: e.target.value })}
-            className="min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold"
-          />
-          <input
-            type="text"
-            required
-            placeholder="Tipo de cultivo (ej. Pistacho, Olivar, Cereal...)"
-            value={newParcel.crop_type}
-            onChange={(e) => setNewParcel({ ...newParcel, crop_type: e.target.value })}
-            className="min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold"
-          />
-          <input
-            type="number"
-            step="0.1"
-            min="0.1"
-            required
-            placeholder="Hectáreas"
-            value={newParcel.hectares}
-            onChange={(e) => setNewParcel({ ...newParcel, hectares: e.target.value })}
-            className="min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold"
-          />
-          <button
-            type="submit"
-            className="min-h-[46px] rounded-xl bg-[#4A1942] text-white font-black cursor-pointer"
-          >
-            Guardar parcela
-          </button>
-        </form>
-      )}
-
-      {/* MAPA SATÉLITE INTERACTIVO PNOA + LINDES CATASTRO + CONTORNOS SIGPAC */}
-      <div ref={mapSectionRef}>
-        <SigpacMap
-          parcels={by_parcel}
-          selectedParcelId={selectedParcelIds[0] ?? null}
-          selectedParcelIds={selectedParcelIds}
-          previewRecintos={sigpacRecintos}
-          pickMode={sigpacPickMode}
-          loadingPoint={sigpacPointLoading}
-          pointError={sigpacPointError}
-          onTogglePickMode={() => setSigpacPickMode((v) => !v)}
-          onMapPointSelected={handleMapPointSelected}
-          onClearPreview={() => {
-            setSigpacRecintos([]);
-            setSigpacPointError(null);
-          }}
-          onParcelSaved={async () => {
-            await refresh();
-          }}
-          onSelectParcel={(p) => handleSelectParcelInMap(p, false)}
-          onSelectParcelGroup={(grp) => handleSelectGroupInMap(grp, false)}
-          onOpenParcelAccounts={handleOpenParcelAccounts}
-          onOpenGroupAccounts={handleOpenGroupAccounts}
-          onOpenParcelActivities={handleOpenParcelActivities}
-          onOpenGroupActivities={handleOpenGroupActivities}
-          onRenameParcel={openRenameSingle}
-          onRenameGroup={openRenameGroup}
-          onDeleteParcel={requestDeleteParcel}
-        />
       </div>
 
-      {/* PANEL DE BÚSQUEDA POR REFERENCIA SIGPAC (Polígono / Parcela / Recinto) */}
-      {showSigpacPanel && (
-        <SigpacImportPanel
-          externalRecintos={sigpacRecintos}
-          externalLoading={sigpacPointLoading}
-          externalError={sigpacPointError}
-          existingParcelNames={existingParcelNames}
-          onRecintosFound={setSigpacRecintos}
-          onParcelImported={async () => {
-            await refresh();
-          }}
-        />
-      )}
+      {/* ===================================================================== */}
+      {/* PESTAÑA 1: PARCELAS Y MAPA                                            */}
+      {/* ===================================================================== */}
+      {activeTab === "parcelas" && (
+        <div className="space-y-6">
+          {/* Resumen clicable superior */}
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                openTraceability("Beneficio total", "Todos los apuntes confirmados", summary.all_transaction_ids)
+              }
+              className="bg-[#4A1942] hover:bg-[#381132] text-white rounded-2xl p-5 text-left cursor-pointer shadow-sm"
+            >
+              <p className="text-xs font-extrabold uppercase tracking-wide text-[#F2C94C]">
+                Beneficio
+              </p>
+              <p className="text-3xl font-black mt-1">{formatEuro(summary.dinero_limpio)}</p>
+              <p className="text-xs font-bold text-purple-100 mt-1.5 flex items-center gap-1">
+                {formatEuro(summary.dinero_limpio_por_ha)}/ha · {formatNumber(summary.superficie_total_ha)} ha{" "}
+                <ChevronRight className="w-4 h-4" />
+              </p>
+            </button>
 
-      {/* PREVISIÓN METEOROLÓGICA AGRÍCOLA 7 DÍAS POR PARCELA (OPEN-METEO) */}
-      <ParcelWeatherCard
-        parcels={by_parcel}
-        selectedParcelId={weatherParcelId}
-        onSelectParcel={(id, groupParcelIds) => {
-          setWeatherParcelId(id);
-          setSelectedParcelIds(
-            groupParcelIds && groupParcelIds.length > 0
-              ? groupParcelIds
-              : id !== null
-              ? [id]
-              : []
-          );
-        }}
-      />
+            <button
+              type="button"
+              onClick={() =>
+                openTraceability("Ingresos", "Ventas de cosecha y ayudas confirmadas", summary.ingresos_transaction_ids)
+              }
+              className="bg-white hover:bg-emerald-50 border-2 border-[#DFD6CC] rounded-2xl p-5 text-left cursor-pointer"
+            >
+              <p className="text-xs font-extrabold uppercase tracking-wide text-[#1E6B43]">Ingresos</p>
+              <p className="text-3xl font-black text-stone-950 mt-1">{formatEuro(summary.total_ingresos)}</p>
+              <p className="text-xs font-bold text-stone-600 mt-1.5 flex items-center gap-1">
+                Ver {summary.ingresos_transaction_ids.length} cobros <ChevronRight className="w-4 h-4" />
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                openTraceability("Gastos", "Facturas, jornales y gastos confirmados", summary.gastos_transaction_ids)
+              }
+              className="bg-white hover:bg-red-50 border-2 border-[#DFD6CC] rounded-2xl p-5 text-left cursor-pointer"
+            >
+              <p className="text-xs font-extrabold uppercase tracking-wide text-[#B91C1C]">Gastos</p>
+              <p className="text-3xl font-black text-stone-950 mt-1">{formatEuro(summary.total_gastos)}</p>
+              <p className="text-xs font-bold text-stone-600 mt-1.5 flex items-center gap-1">
+                Coste: {formatEuro(summary.coste_real_por_ha)}/ha <ChevronRight className="w-4 h-4" />
+              </p>
+            </button>
+          </section>
+
+          {/* Formulario nueva parcela */}
+          {showParcelForm && (
+            <form
+              onSubmit={handleCreateParcel}
+              className="bg-white border-2 border-[#4A1942] rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-4 gap-3"
+            >
+              <input
+                type="text"
+                required
+                placeholder="Nombre (ej. La Vega)"
+                value={newParcel.name}
+                onChange={(e) => setNewParcel({ ...newParcel, name: e.target.value })}
+                className="min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Tipo de cultivo (ej. Pistacho, Olivar, Cereal...)"
+                value={newParcel.crop_type}
+                onChange={(e) => setNewParcel({ ...newParcel, crop_type: e.target.value })}
+                className="min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold"
+              />
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                required
+                placeholder="Hectáreas"
+                value={newParcel.hectares}
+                onChange={(e) => setNewParcel({ ...newParcel, hectares: e.target.value })}
+                className="min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold"
+              />
+              <button
+                type="submit"
+                className="min-h-[46px] rounded-xl bg-[#4A1942] text-white font-black cursor-pointer"
+              >
+                Guardar parcela
+              </button>
+            </form>
+          )}
+
+          {/* MAPA SATÉLITE INTERACTIVO PNOA + LINDES CATASTRO + CONTORNOS SIGPAC */}
+          <div ref={mapSectionRef}>
+            <SigpacMap
+              parcels={by_parcel}
+              selectedParcelId={selectedParcelIds[0] ?? null}
+              selectedParcelIds={selectedParcelIds}
+              previewRecintos={sigpacRecintos}
+              pickMode={sigpacPickMode}
+              loadingPoint={sigpacPointLoading}
+              pointError={sigpacPointError}
+              onTogglePickMode={() => setSigpacPickMode((v) => !v)}
+              onMapPointSelected={handleMapPointSelected}
+              onClearPreview={() => {
+                setSigpacRecintos([]);
+                setSigpacPointError(null);
+              }}
+              onParcelSaved={async () => {
+                await refresh();
+              }}
+              onSelectParcel={(p) => handleSelectParcelInMap(p, false)}
+              onSelectParcelGroup={(grp) => handleSelectGroupInMap(grp, false)}
+              onOpenParcelAccounts={handleOpenParcelAccounts}
+              onOpenGroupAccounts={handleOpenGroupAccounts}
+              onOpenParcelActivities={handleOpenParcelActivities}
+              onOpenGroupActivities={handleOpenGroupActivities}
+              onRenameParcel={openRenameSingle}
+              onRenameGroup={openRenameGroup}
+              onDeleteParcel={requestDeleteParcel}
+            />
+          </div>
+
+          {/* PANEL DE BÚSQUEDA POR REFERENCIA SIGPAC (Polígono / Parcela / Recinto) */}
+          {showSigpacPanel && (
+            <SigpacImportPanel
+              externalRecintos={sigpacRecintos}
+              externalLoading={sigpacPointLoading}
+              externalError={sigpacPointError}
+              existingParcelNames={existingParcelNames}
+              onRecintosFound={setSigpacRecintos}
+              onParcelImported={async () => {
+                await refresh();
+              }}
+            />
+          )}
 
       {/* LISTA VISUAL DE PARCELAS CON DATO REAL / ESTIMADO Y AGRUPACIÓN POR NOMBRE */}
       <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl p-5 sm:p-6 space-y-5 shadow-sm">
@@ -1360,141 +1319,270 @@ export default function TuExplotacionPage() {
           </div>
         ))}
       </section>
-
-      {/* TU TRABAJO MES A MES (HORAS VS TUS HORAS LIBRES) */}
-      <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-xl font-black text-stone-950 flex items-center gap-2">
-              <Clock className="w-6 h-6 text-[#4A1942]" />
-              Tu trabajo mes a mes
-            </h3>
-            <p className="text-sm font-semibold text-stone-600">
-              Tus horas libres al mes: <strong className="text-stone-950">{profile.free_hours_per_month} h</strong>. Los meses en rojo superan lo que te da de sí.
-            </p>
-          </div>
-          {activeCompany?.enable_decisions && (
-            <Link
-              href="/simuladores?tab=mechanize"
-              className="text-sm font-black text-[#4A1942] hover:underline"
-            >
-              Simular cómo bajar horas →
-            </Link>
-          )}
         </div>
-
-        <div className="relative pt-8 pb-2">
-          {/* Línea punteada de horas libres */}
-          <div
-            className="absolute left-0 right-0 border-t-2 border-dashed border-[#4A1942] pointer-events-none"
-            style={{
-              bottom: `${Math.min(92, (profile.free_hours_per_month / maxHour) * 100)}%`,
-            }}
-          >
-            <span className="text-xs font-extrabold text-[#4A1942] bg-white px-1.5 -top-5 relative">
-              Tus horas libres: {profile.free_hours_per_month} h
-            </span>
-          </div>
-
-          <div className="grid grid-cols-12 gap-1.5 sm:gap-2 items-end h-44">
-            {monthly_hours.map((m) => {
-              const pct = Math.max(8, Math.round((m.hours / maxHour) * 100));
-              return (
-                <div key={m.key} className="flex flex-col items-center justify-end h-full gap-1">
-                  <span
-                    className={`text-xs font-black ${
-                      m.overloaded ? "text-[#B91C1C]" : "text-stone-600"
-                    }`}
-                  >
-                    {m.overloaded ? Math.round(m.hours) : ""}
-                  </span>
-                  <div
-                    className={`w-full max-w-[34px] rounded-t-md transition-all ${
-                      m.overloaded ? "bg-[#B91C1C]" : "bg-[#C2B7C0]"
-                    }`}
-                    style={{ height: `${pct}%` }}
-                    title={`${m.month_name}: ${m.hours} horas`}
-                  />
-                  <span className="text-xs font-extrabold text-stone-700">{m.key}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* ¿EN QUÉ SE VA EL DINERO? */}
-      {expenseCategories.length > 0 && (
-        <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
-          <h3 className="text-xl font-black text-stone-950">¿En qué se va el dinero?</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {expenseCategories.map((cat) => (
-              <button
-                key={cat.category}
-                type="button"
-                onClick={() =>
-                  openTraceability(
-                    cat.label,
-                    `${cat.count} apuntes (${formatNumber(cat.share_pct)}% de tus gastos)`,
-                    cat.transaction_ids
-                  )
-                }
-                className="p-3.5 rounded-2xl border-2 border-[#EFEAE3] hover:border-[#4A1942] bg-[#FAF8F5] text-left space-y-2 cursor-pointer"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-extrabold text-stone-950">{cat.label}</span>
-                  <span className="font-black text-[#B91C1C]">{formatEuro(cat.total)}</span>
-                </div>
-                <div className="w-full h-2.5 bg-[#E7E0D8] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#4A1942] rounded-full"
-                    style={{ width: `${Math.min(100, Math.max(5, cat.share_pct))}%` }}
-                  />
-                </div>
-                <p className="text-xs font-bold text-stone-600">
-                  {cat.count} apunte(s) · {formatNumber(cat.share_pct)}% del gasto · Ver detalle →
-                </p>
-              </button>
-            ))}
-          </div>
-        </section>
       )}
 
-      {/* PRINCIPIO DE SOBERANÍA: "Los datos son suyos. Puede llevárselos o borrarlos." */}
-      <section className="bg-[#F3EFEA] border-2 border-[#DFD6CC] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <p className="font-black text-stone-950 text-base">Tus datos son solo tuyos</p>
-          <p className="text-sm font-semibold text-stone-700">
-            Ningún banco ni vendedor los ve. Puedes llevártelos en un archivo o borrarlos cuando quieras.
-          </p>
+      {/* ===================================================================== */}
+      {/* PESTAÑA 2: HORAS Y PERFIL                                             */}
+      {/* ===================================================================== */}
+      {activeTab === "horas" && (
+        <div className="space-y-6">
+          {/* TU TRABAJO MES A MES (HORAS REALES VS TUS HORAS LIBRES) */}
+          <section className="bg-white border-2 border-[#DFD6CC] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xl font-black text-stone-950 flex items-center gap-2">
+                  <Clock className="w-6 h-6 text-[#4A1942]" />
+                  Tu trabajo mes a mes
+                  {monthly_hours_source === "real" && (
+                    <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#1E6B43]">
+                      Horas reales {monthly_hours_year || ""}
+                    </span>
+                  )}
+                </h3>
+                <p className="text-sm font-semibold text-stone-600">
+                  {monthly_hours_source === "real"
+                    ? `Suma real de horas registradas en ${monthly_hours_year || "esta campaña"} frente a tus ${profile.free_hours_per_month} h libres al mes.`
+                    : `Tus horas libres al mes: ${profile.free_hours_per_month} h. Los meses en rojo superan lo que te da de sí.`}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowProfileForm((v) => !v)}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-[#F3EFEA] border-2 border-[#4A1942] text-[#4A1942] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Settings2 className="w-4 h-4" />
+                  {showProfileForm ? "Ocultar perfil" : "Editar ahorros y horas"}
+                </button>
+                {activeCompany?.enable_decisions && (
+                  <Link
+                    href="/simuladores?tab=mechanize"
+                    className="text-xs sm:text-sm font-black text-[#4A1942] hover:underline"
+                  >
+                    Simular cómo bajar horas →
+                  </Link>
+                )}
+              </div>
+            </div>
+
+            <div className="relative pt-8 pb-2">
+              {/* Línea punteada de horas libres */}
+              <div
+                className="absolute left-0 right-0 border-t-2 border-dashed border-[#4A1942] pointer-events-none"
+                style={{
+                  bottom: `${Math.min(92, (profile.free_hours_per_month / maxHour) * 100)}%`,
+                }}
+              >
+                <span className="text-xs font-extrabold text-[#4A1942] bg-white px-1.5 -top-5 relative">
+                  Tus horas libres: {profile.free_hours_per_month} h
+                </span>
+              </div>
+
+              <div className="grid grid-cols-12 gap-1.5 sm:gap-2 items-end h-44">
+                {monthly_hours.map((m) => {
+                  const pct =
+                    m.hours > 0 ? Math.max(8, Math.round((m.hours / maxHour) * 100)) : 3;
+                  return (
+                    <div key={m.key} className="flex flex-col items-center justify-end h-full gap-1">
+                      <span
+                        className={`text-[11px] font-black ${
+                          m.overloaded ? "text-[#B91C1C]" : "text-stone-700"
+                        }`}
+                      >
+                        {m.hours > 0 ? `${formatNumber(m.hours, 1)}h` : ""}
+                      </span>
+                      <div
+                        className={`w-full max-w-[34px] rounded-t-md transition-all ${
+                          m.overloaded
+                            ? "bg-[#B91C1C]"
+                            : m.hours > 0
+                            ? "bg-[#4A1942]"
+                            : "bg-[#E7E0D8]"
+                        }`}
+                        style={{ height: `${pct}%` }}
+                        title={`${m.month_name}: ${m.hours} horas`}
+                      />
+                      <span className="text-xs font-extrabold text-stone-700">{m.key}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* Formulario de ahorros y horas libres */}
+          {showProfileForm && (
+            <form
+              onSubmit={handleSaveProfile}
+              className="bg-white border-2 border-[#4A1942] rounded-2xl p-5 space-y-4 shadow-sm"
+            >
+              <h3 className="text-lg font-black text-stone-950">
+                Tu economía familiar y tiempo disponible
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-extrabold text-stone-700 mb-1">Tu nombre</label>
+                  <input
+                    type="text"
+                    value={profileDraft.farmer_name || ""}
+                    onChange={(e) => setProfileDraft({ ...profileDraft, farmer_name: e.target.value })}
+                    className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-stone-700 mb-1">
+                    Ahorros disponibles (€)
+                  </label>
+                  <input
+                    type="number"
+                    step="100"
+                    min="0"
+                    value={profileDraft.savings_eur ?? 0}
+                    onChange={(e) =>
+                      setProfileDraft({ ...profileDraft, savings_eur: Number(e.target.value) })
+                    }
+                    className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-stone-700 mb-1">
+                    Tus horas libres al mes
+                  </label>
+                  <input
+                    type="number"
+                    step="5"
+                    min="5"
+                    value={profileDraft.free_hours_per_month ?? 60}
+                    onChange={(e) =>
+                      setProfileDraft({
+                        ...profileDraft,
+                        free_hours_per_month: Number(e.target.value),
+                      })
+                    }
+                    className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] font-extrabold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-stone-700 mb-1">
+                    ¿Tienes otro empleo?
+                  </label>
+                  <select
+                    value={profileDraft.has_other_job ? "si" : "no"}
+                    onChange={(e) =>
+                      setProfileDraft({ ...profileDraft, has_other_job: e.target.value === "si" })
+                    }
+                    className="w-full min-h-[46px] px-3 rounded-xl border-2 border-[#DFD6CC] bg-white font-bold"
+                  >
+                    <option value="si">Sí, compagino con otro empleo</option>
+                    <option value="no">No, dedicación exclusiva al campo</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={profileSaving}
+                  className="min-h-[48px] px-6 rounded-xl bg-[#F2C94C] text-[#381132] font-black border-2 border-[#D4A72C] cursor-pointer"
+                >
+                  {profileSaving ? "Guardando..." : "Guardar mis datos"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowProfileForm(false)}
+                  className="min-h-[48px] px-4 rounded-xl border-2 border-[#DFD6CC] font-bold text-stone-700 cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* PRINCIPIO DE SOBERANÍA: Exportación visible + Opciones avanzadas colapsadas */}
+          <section className="bg-[#F3EFEA] border-2 border-[#DFD6CC] rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="font-black text-stone-950 text-base">Tus datos son solo tuyos</p>
+                <p className="text-sm font-semibold text-stone-700">
+                  Ningún banco ni vendedor los ve. Puedes llevártelos en una copia de seguridad cuando quieras.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-white border-2 border-[#4A1942] text-[#4A1942] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  Exportar copia (.json)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedData((v) => !v)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-white border-2 border-[#DFD6CC] text-stone-700 font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {showAdvancedData ? (
+                    <ChevronDown className="w-4 h-4" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4" />
+                  )}
+                  Opciones avanzadas de datos
+                </button>
+              </div>
+            </div>
+
+            {showAdvancedData && (
+              <div className="pt-3 border-t border-[#DFD6CC] flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs font-bold text-stone-600">
+                  Zona delicada: estas acciones sustituyen o eliminan los datos actuales de tu empresa.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {canShowDemoReset && (
+                    <button
+                      type="button"
+                      onClick={handleResetDemo}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-white border-2 border-[#DFD6CC] text-stone-800 font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Cargar ejemplo de cultivo
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleClearAllData}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-white border-2 border-red-300 text-[#B91C1C] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Borrar todos los datos
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
         </div>
-        <div className="flex flex-wrap gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="min-h-[44px] px-3.5 rounded-xl bg-white border-2 border-[#4A1942] text-[#4A1942] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            Exportar datos
-          </button>
-          <button
-            type="button"
-            onClick={handleResetDemo}
-            className="min-h-[44px] px-3.5 rounded-xl bg-white border-2 border-[#DFD6CC] text-stone-800 font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-            Cargar ejemplo de cultivo
-          </button>
-          <button
-            type="button"
-            onClick={handleClearAllData}
-            className="min-h-[44px] px-3.5 rounded-xl bg-white border-2 border-red-300 text-[#B91C1C] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-            Borrar todo
-          </button>
+      )}
+
+      {/* ===================================================================== */}
+      {/* PESTAÑA 3: TIEMPO Y LLUVIAS                                           */}
+      {/* ===================================================================== */}
+      {activeTab === "tiempo" && (
+        <div className="space-y-6">
+          <ParcelWeatherCard
+            parcels={by_parcel}
+            selectedParcelId={weatherParcelId}
+            onSelectParcel={(id, groupParcelIds) => {
+              setWeatherParcelId(id);
+              setSelectedParcelIds(
+                groupParcelIds && groupParcelIds.length > 0
+                  ? groupParcelIds
+                  : id !== null
+                  ? [id]
+                  : []
+              );
+            }}
+          />
         </div>
-      </section>
+      )}
 
       {/* Modal de denominación / renombrado de parcela o grupo */}
       {renameTarget && (

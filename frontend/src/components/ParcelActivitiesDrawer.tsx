@@ -209,7 +209,7 @@ export function ParcelActivitiesDrawer({
                 No hay labores ni tratamientos registrados en este apartado todavía.
               </p>
               <p className="text-xs font-semibold text-stone-500">
-                Todo lo que registres en Inicio, confirmes en Contar, anotes en el Cuaderno Digital o programes en el Planing aparecerá aquí automáticamente.
+                Todo lo que registres en Inicio, confirmes en Cuentas, anotes en el Cuaderno Digital o programes en el Planing aparecerá aquí automáticamente.
               </p>
             </div>
           ) : (
@@ -259,7 +259,7 @@ export function ParcelActivitiesDrawer({
                           {item.pending_confirmation ? (
                             <>
                               <Inbox className="w-3 h-3" />
-                              Pendiente en Contar
+                              Pendiente en Cuentas
                             </>
                           ) : (
                             item.source_label
@@ -319,7 +319,7 @@ export function ParcelActivitiesDrawer({
                           ? "/cuaderno"
                           : item.source_type === "planing"
                           ? "/planing"
-                          : "/buzon"
+                          : "/cuentas"
                       }
                       className="text-[#4A1942] hover:underline inline-flex items-center gap-1 font-extrabold"
                     >
@@ -329,8 +329,8 @@ export function ParcelActivitiesDrawer({
                         : item.source_type === "planing"
                         ? "Abrir Planing"
                         : item.pending_confirmation
-                        ? "Confirmar en Contar"
-                        : "Ver en Contar"}
+                        ? "Confirmar en Cuentas"
+                        : "Ver en Cuentas"}
                     </Link>
                   </div>
                 </div>

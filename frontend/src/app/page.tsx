@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  ChevronRight,
   Clock,
   Cloud,
   CloudDrizzle,
@@ -32,7 +31,10 @@ import {
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import type {
+  CategoryKey,
   FarmOverviewResponse,
+  Parcel,
+  Transaction,
   VoiceQueryAnswer,
   WeatherForecastResponse,
 } from "@/types/agro";
@@ -41,6 +43,7 @@ import {
   ConfirmationModal,
   type ConfirmationModalData,
 } from "@/components/ConfirmationModal";
+import { QuickConfirmCard } from "@/components/QuickConfirmCard";
 import { VoiceQueryAnswerCard } from "@/components/VoiceQueryAnswerCard";
 
 function HomeWeatherIcon({
@@ -228,6 +231,8 @@ export default function InicioPage() {
   const router = useRouter();
   const { user, activeCompany } = useAuth();
   const [overview, setOverview] = useState<FarmOverviewResponse | null>(null);
+  const [parcels, setParcels] = useState<Parcel[]>([]);
+  const [inlinePendingTxs, setInlinePendingTxs] = useState<Transaction[]>([]);
   const [weather, setWeather] = useState<WeatherForecastResponse | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -357,8 +362,9 @@ export default function InicioPage() {
     setLoading(true);
     setWeatherLoading(true);
     try {
-      const ov = await api.getOverview();
+      const [ov, pList] = await Promise.all([api.getOverview(), api.listParcels()]);
       setOverview(ov);
+      setParcels(pList);
       const firstParcelId = ov.by_parcel?.[0]?.parcel_id;
       const wPromise =
         firstParcelId !== undefined
@@ -370,6 +376,7 @@ export default function InicioPage() {
         .finally(() => setWeatherLoading(false));
     } catch {
       setOverview(null);
+      setParcels([]);
       setWeather(null);
       setWeatherLoading(false);
     } finally {
@@ -436,11 +443,18 @@ export default function InicioPage() {
             setVoiceFeedback(null);
           } else {
             setQueryAnswer(null);
+            if (res.transactions && res.transactions.length > 0) {
+              setInlinePendingTxs((prev) => {
+                const existingIds = new Set(prev.map((t) => t.id));
+                const added = res.transactions.filter((t) => !existingIds.has(t.id));
+                return [...added, ...prev];
+              });
+            }
             setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
             setConfirmModal({
               id: Date.now(),
               kind: "voice",
-              title: "Nota de voz recibida y procesada",
+              title: "Nota de voz recibida · Confirma debajo",
               message: res.summary,
             });
             api.getOverview().then(setOverview).catch(() => {});
@@ -462,7 +476,7 @@ export default function InicioPage() {
     } catch {
       setVoiceFeedback({
         type: "warning",
-        text: "No se pudo abrir el micrófono (recuerda entrar por https://agro.villartero.com). Puedes subir un archivo de audio o entrar en Contar.",
+        text: "No se pudo abrir el micrófono (recuerda entrar por https://agro.villartero.com). Puedes subir un archivo de audio o añadirlo en Cuentas.",
       });
     }
   }
@@ -486,11 +500,18 @@ export default function InicioPage() {
       if (res.intent === "consulta" && res.query_answer) {
         setQueryAnswer(res.query_answer);
       } else {
+        if (res.transactions && res.transactions.length > 0) {
+          setInlinePendingTxs((prev) => {
+            const existingIds = new Set(prev.map((t) => t.id));
+            const added = res.transactions.filter((t) => !existingIds.has(t.id));
+            return [...added, ...prev];
+          });
+        }
         setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
         setConfirmModal({
           id: Date.now(),
           kind: "voice",
-          title: "Nota de voz recibida y procesada",
+          title: "Nota de voz recibida · Confirma debajo",
           message: res.summary,
         });
         api.getOverview().then(setOverview).catch(() => {});
@@ -561,6 +582,35 @@ export default function InicioPage() {
     }
   }
 
+  async function handleConfirmInline(
+    id: number,
+    updates: {
+      tx_date: string;
+      concept: string;
+      tx_type: "ingreso" | "gasto";
+      category: CategoryKey;
+      amount: number;
+      parcel_id: number | null;
+      is_estimated: boolean;
+      labor_hours: number | null;
+    }
+  ) {
+    await api.confirmTransaction(id, updates);
+    setInlinePendingTxs((prev) => prev.filter((t) => t.id !== id));
+    setVoiceFeedback({
+      type: "success",
+      text: "Confirmado y guardado en Cuentas, Cuaderno Digital y Planing.",
+      confirmed: true,
+    });
+    api.getOverview().then(setOverview).catch(() => {});
+  }
+
+  async function handleDiscardInline(id: number) {
+    await api.deleteTransaction(id);
+    setInlinePendingTxs((prev) => prev.filter((t) => t.id !== id));
+    api.getOverview().then(setOverview).catch(() => {});
+  }
+
   function handleAskSubmit(e: React.FormEvent) {
     e.preventDefault();
     const q = question.trim();
@@ -578,7 +628,6 @@ export default function InicioPage() {
   const pendingCount = overview?.pending_inbox_count || 0;
   const todayForecast = weather?.daily?.[0];
 
-  const canSeeCropStudies = Boolean(activeCompany?.enable_crop_studies);
   const canSeeDecisions = Boolean(activeCompany?.enable_decisions);
 
   const selectedDropdownCount =
@@ -607,7 +656,7 @@ export default function InicioPage() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             {pendingCount > 0 && (
               <Link
-                href="/buzon"
+                href="/cuentas?tab=pendientes"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FEF9E7] border-2 border-[#E5C158] text-[#4A1942] font-extrabold text-sm hover:bg-[#F2C94C]/30"
               >
                 <Inbox className="w-4 h-4" />
@@ -950,79 +999,37 @@ export default function InicioPage() {
                     {voiceFeedback.type !== "error" && (
                       voiceFeedback.confirmed ? (
                         <Link
-                          href="/radiografia"
+                          href="/cuaderno"
                           className="text-xs font-black text-[#1E6B43] underline shrink-0"
                         >
-                          Ver en Explotación →
+                          Ver en Cuaderno →
                         </Link>
                       ) : (
                         <Link
-                          href="/buzon"
+                          href="/cuentas?tab=pendientes"
                           className="text-xs font-black text-[#4A1942] underline shrink-0"
                         >
-                          Confirmar en Contar →
+                          Ver pendientes en Cuentas →
                         </Link>
                       )
                     )}
                   </div>
                 )}
-              </div>
 
-              {/* Enlaces limpios: Tu explotación | Cuaderno CUE | Estudio cultivos | Tus decisiones | Contar | Precios */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-                <Link
-                  href="/radiografia"
-                  className="min-h-[56px] px-4 rounded-2xl bg-[#FAF8F5] hover:bg-[#F3EFEA] border-2 border-[#DFD6CC] font-extrabold text-sm sm:text-base text-[#4A1942] flex items-center justify-between"
-                >
-                  <span>Tu explotación</span>
-                  <ChevronRight className="w-5 h-5 shrink-0" />
-                </Link>
-                <Link
-                  href="/planing"
-                  className="min-h-[56px] px-4 rounded-2xl bg-sky-50 hover:bg-sky-100 border-2 border-sky-300 font-extrabold text-sm sm:text-base text-sky-900 flex items-center justify-between"
-                >
-                  <span>Planing mensual</span>
-                  <ChevronRight className="w-5 h-5 shrink-0" />
-                </Link>
-                <Link
-                  href="/cuaderno"
-                  className="min-h-[56px] px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 font-extrabold text-sm sm:text-base text-[#1E6B43] flex items-center justify-between"
-                >
-                  <span>Cuaderno Digital (CUE)</span>
-                  <ChevronRight className="w-5 h-5 shrink-0" />
-                </Link>
-                {canSeeCropStudies && (
-                  <Link
-                    href="/estudios"
-                    className="min-h-[56px] px-4 rounded-2xl bg-[#FEF9E7] hover:bg-[#FDF2C8] border-2 border-[#E5C158] font-extrabold text-sm sm:text-base text-[#381132] flex items-center justify-between"
-                  >
-                    <span>Estudio cultivos</span>
-                    <ChevronRight className="w-5 h-5 shrink-0" />
-                  </Link>
+                {/* Confirmación directa inline en Inicio tras dictar con «Dime..» */}
+                {inlinePendingTxs.length > 0 && (
+                  <div className="space-y-3 pt-1">
+                    {inlinePendingTxs.map((tx) => (
+                      <QuickConfirmCard
+                        key={tx.id}
+                        tx={tx}
+                        parcels={parcels}
+                        onConfirm={handleConfirmInline}
+                        onDiscard={handleDiscardInline}
+                      />
+                    ))}
+                  </div>
                 )}
-                {canSeeDecisions && (
-                  <Link
-                    href="/simuladores"
-                    className="min-h-[56px] px-4 rounded-2xl bg-[#FAF8F5] hover:bg-[#F3EFEA] border-2 border-[#DFD6CC] font-extrabold text-sm sm:text-base text-[#4A1942] flex items-center justify-between"
-                  >
-                    <span>Tus decisiones</span>
-                    <ChevronRight className="w-5 h-5 shrink-0" />
-                  </Link>
-                )}
-                <Link
-                  href="/buzon"
-                  className="min-h-[56px] px-4 rounded-2xl bg-[#FAF8F5] hover:bg-[#F3EFEA] border-2 border-[#DFD6CC] font-extrabold text-sm sm:text-base text-[#4A1942] flex items-center justify-between"
-                >
-                  <span>Contar gasto / foto</span>
-                  <ChevronRight className="w-5 h-5 shrink-0" />
-                </Link>
-                <Link
-                  href="/precios"
-                  className="min-h-[56px] px-4 rounded-2xl bg-[#FAF8F5] hover:bg-[#F3EFEA] border-2 border-[#DFD6CC] font-extrabold text-sm sm:text-base text-[#4A1942] flex items-center justify-between"
-                >
-                  <span>Precios agrarios</span>
-                  <ChevronRight className="w-5 h-5 shrink-0" />
-                </Link>
               </div>
             </>
           )}
@@ -1053,10 +1060,10 @@ export default function InicioPage() {
               </button>
             ) : (
               <Link
-                href="/buzon"
+                href="/cuentas?tab=nuevo"
                 className="w-12 h-12 rounded-full bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] flex items-center justify-center shrink-0"
-                aria-label="Hablar o subir foto"
-                title="Hablar, escribir o mandar foto"
+                aria-label="Añadir gasto o factura en Cuentas"
+                title="Añadir ingreso, gasto o foto en Cuentas"
               >
                 <Mic className="w-6 h-6" />
               </Link>

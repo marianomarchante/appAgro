@@ -348,7 +348,7 @@ class VoiceQueryAnswerAI(BaseModel):
     )
     ruta_sugerida: str = Field(
         default="",
-        description="Sección recomendada de la app: /planing, /cuaderno, /radiografia, /buzon, /precios o '' si no aplica.",
+        description="Sección recomendada de la app: /planing, /cuaderno, /radiografia, /cuentas, /precios o '' si no aplica.",
     )
     texto_boton_ruta: str = Field(
         default="",

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Check, Trash2, AlertCircle, Sparkles, Loader2, Clock } from "lucide-react";
 import type { CategoryKey, Parcel, Transaction } from "@/types/agro";
 import { CATEGORY_LABELS, SOURCE_LABELS } from "@/lib/format";
@@ -53,6 +53,21 @@ export function QuickConfirmCard({
     tx.labor_hours !== null && tx.labor_hours !== undefined ? roundStr(tx.labor_hours, 2) : ""
   );
   const [saving, setSaving] = useState(false);
+
+  const groupedParcelOptions = useMemo(() => {
+    const map = new Map<string, { name: string; primaryId: number; allIds: number[] }>();
+    for (const p of parcels) {
+      const cleanName = p.name.trim();
+      const key = cleanName.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.allIds.push(p.id);
+      } else {
+        map.set(key, { name: cleanName, primaryId: p.id, allIds: [p.id] });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  }, [parcels]);
 
   const confidencePct = Math.round((tx.ai_confidence || 0) * 100);
   const lowConfidence = confidencePct < 80;
@@ -120,20 +135,20 @@ export function QuickConfirmCard({
       <div className="space-y-2">
         <p className="text-sm font-extrabold text-stone-800">¿Para qué parcela es?</p>
         <div className="flex flex-wrap gap-2">
-          {parcels.map((p) => {
-            const selected = parcelId === String(p.id);
+          {groupedParcelOptions.map((grp) => {
+            const selected = parcelId !== "" && grp.allIds.includes(Number(parcelId));
             return (
               <button
-                key={p.id}
+                key={grp.primaryId}
                 type="button"
-                onClick={() => setParcelId(String(p.id))}
+                onClick={() => setParcelId(String(grp.primaryId))}
                 className={`min-h-[44px] px-4 rounded-full font-extrabold text-sm border-2 transition-colors cursor-pointer ${
                   selected
                     ? "bg-[#4A1942] text-white border-[#4A1942]"
                     : "bg-white text-[#4A1942] border-[#4A1942]/40 hover:bg-[#F3EFEA]"
                 }`}
               >
-                {p.name}
+                {grp.name}
               </button>
             );
           })}

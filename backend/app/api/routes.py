@@ -3744,7 +3744,7 @@ def suggest_planning_for_company(
     if not parcels:
         raise HTTPException(
             status_code=400,
-            detail="Añade primero al menos una finca en «Explotación» para sugerir un planing según tus cultivos.",
+            detail="Añade primero al menos una finca en «Fincas» para sugerir un planing según tus cultivos.",
         )
 
     # Agrupar fincas por nombre identificativo para no duplicar tareas en recintos del mismo grupo

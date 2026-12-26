@@ -23,31 +23,37 @@ const HELP_BY_ROUTE: Record<string, HelpSectionInfo> = {
     key: "inicio",
     title: "Inicio",
     script:
-      "Bienvenido a la pantalla de Inicio de AgroCopiloto. Aquí ves de un vistazo el tiempo actual en tu explotación, el semáforo para saber si es buen momento para sulfatar y las hectáreas totales. Justo debajo tienes el botón Dime, que sirve tanto para dictar una labor o gasto nuevo como para preguntar cualquier dato de tu explotación, por ejemplo qué fincas has arado este mes o cuántas horas llevas trabajadas. Debajo tienes los desplegables de cultivo, labor, finca y horas en tramos de media hora, y accesos rápidos a todas las secciones.",
+      "Bienvenido a la pantalla de Inicio de AgroCopiloto. Aquí ves de un vistazo el tiempo actual en tu explotación, el semáforo para saber si es buen momento para sulfatar y las hectáreas totales. Justo debajo tienes el botón Dime, que sirve tanto para dictar una labor o gasto nuevo como para preguntar cualquier dato de tu explotación, por ejemplo qué fincas has arado este mes o cuántas horas llevas trabajadas. Si dictas una labor o gasto, podrás confirmarlo ahí mismo en un toque sin cambiar de pantalla. Debajo tienes los desplegables de cultivo, labor, finca y horas en tramos de media hora.",
+  },
+  "/cuentas": {
+    key: "cuentas",
+    title: "Cuentas (Ingresos y Gastos)",
+    script:
+      "En Cuentas llevas el seguimiento completo de todos tus ingresos y gastos en un solo lugar. Arriba ves el resumen de lo que entra, lo que sale y tu beneficio limpio, y puedes filtrar por año o por finca y exportar tus cuentas a Excel para la gestoría. En la pestaña Movimientos puedes buscar, filtrar, editar o borrar cualquier apunte y ver mes a mes en qué se va el dinero. En la pestaña Añadir ingreso o gasto puedes apuntar un cobro o gasto a mano en segundos, hacer una foto a una factura o PDF o subir una hoja de Excel. Y en Pendientes revisas y confirmas las facturas o notas antes de sumarlas a tus cuentas.",
   },
   "/buzon": {
-    key: "buzon",
-    title: "Contar",
+    key: "cuentas",
+    title: "Cuentas (Ingresos y Gastos)",
     script:
-      "En la sección Contar puedes apuntar cualquier gasto, cobro o parte de trabajo como te resulte más cómodo: escribiendo una frase sencilla, dictando una nota de voz, haciendo una foto a una factura o ticket en PDF, o subiendo una hoja de Excel o CSV. AgroCopiloto lee los datos automáticamente y te los muestra como pendientes para que siempre los revises y confirmes antes de sumarlos a tus cuentas. También puedes consultar y corregir aquí tus últimos apuntes confirmados.",
+      "En Cuentas llevas el seguimiento completo de todos tus ingresos y gastos en un solo lugar. Puedes apuntar un cobro o gasto a mano, hacer una foto a una factura o PDF o subir un Excel, revisar tus movimientos por año, finca o categoría y confirmar los apuntes pendientes.",
   },
   "/radiografia": {
     key: "radiografia",
-    title: "Tu explotación",
+    title: "Fincas",
     script:
-      "En Tu explotación ves cuánto dinero limpio te deja cada finca y el total de ingresos y gastos de la campaña. Puedes importar tus recintos tocando directamente sobre el mapa satélite del SIGPAC o buscándolos por polígono y parcela, y agrupar bajo un mismo nombre varias parcelas que trabajes juntas. También tienes la previsión del tiempo a siete días, el histórico de precipitaciones por año en cada finca, tu gráfica de horas de trabajo mes a mes, el reparto de gastos y los botones para exportar o borrar tus datos.",
+      "En Fincas tienes organizada toda tu explotación en tres pestañas muy sencillas. En Parcelas y Mapa puedes importar tus recintos tocando directamente sobre el mapa satélite del SIGPAC o buscándolos por polígono y parcela, agrupar varias parcelas bajo un mismo nombre y consultar las cuentas o las labores y tratamientos de cada finca. En Horas y Perfil ves tu gráfica de horas reales trabajadas mes a mes frente a tus horas libres y puedes ajustar tus ahorros o exportar una copia de tus datos. Y en Tiempo y Lluvias tienes la previsión a siete días y el histórico de lluvias de los últimos diez años.",
   },
   "/cuaderno": {
     key: "cuaderno",
     title: "Cuaderno de explotación",
     script:
-      "En el Cuaderno puedes llevar al día todas las labores del campo: tratamientos fitosanitarios, abonado, riegos, cosechas y podas. Puedes rellenar cada parte dictando por voz, haciendo una foto a la etiqueta del envase o con el formulario rápido, y si indicas el coste se apunta automáticamente en tus cuentas económicas. La aplicación controla los plazos de seguridad activos antes de recolectar, calcula el balance de nitrógeno, fósforo, potasio y agua por parcela, vigila la caducidad de carnés ROPO y revisiones ITEAF, y te permite imprimir en PDF o exportar a Excel y JSON.",
+      "En el Cuaderno ves directamente el listado de todas tus anotaciones de la campaña: labores confirmadas, tratamientos fitosanitarios, abonados, riegos y cosechas. Cuando necesites añadir un apunte técnico con número de registro MAPA, dosis, caldo o foto de etiqueta, pulsa en Nuevo apunte. Además, la aplicación controla los plazos de seguridad activos, calcula el balance de nitrógeno, fósforo, potasio y agua, vigila la caducidad de carnés ROPO y equipos ITEAF, y te permite imprimir en PDF o exportar a Excel y SIEX.",
   },
   "/planing": {
     key: "planing",
     title: "Planing mensual",
     script:
-      "En Planing mensual puedes organizar de enero a diciembre todas las labores, tratamientos fitosanitarios, abonados, riegos y cosechas, tanto para una finca concreta como para la totalidad de tu explotación. Puedes ver los doce meses de un vistazo o entrar al detalle de un mes, añadir tareas indicando horas estimadas y producto, marcarlas como hechas con un toque, pedir sugerencias automáticas según tus cultivos e imprimir el calendario en papel o PDF.",
+      "En Planing mensual ves el mes actual en formato calendario con todas las labores, tratamientos fitosanitarios, abonados, riegos y cosechas incorporados desde Inicio, Cuentas y el Cuaderno Digital, junto con las tareas que programes. Puedes cambiar de mes deslizando el calendario con el dedo a izquierda o derecha, o con las flechas superiores. Cada labor aparece representada por su propio icono en el día correspondiente, y al pulsar cualquier día se abre una ventana con el detalle completo y la opción de añadir o editar tareas.",
   },
   "/estudios": {
     key: "estudios",

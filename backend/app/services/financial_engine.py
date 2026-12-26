@@ -12,6 +12,7 @@ reproducible y transparente usando pandas, numpy y numpy-financial.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Literal
 
 import numpy as np
@@ -111,13 +112,37 @@ def _compute_interpolated_payback(cashflows: list[float]) -> float | None:
     return None
 
 
-def _build_monthly_hours_list(profile: dict[str, Any] | None) -> list[dict[str, Any]]:
+def _build_monthly_hours_list(
+    profile: dict[str, Any] | None,
+    df: pd.DataFrame | None = None,
+) -> tuple[list[dict[str, Any]], Literal["real", "perfil"], int]:
     raw = (profile or {}).get("monthly_hours_json") or {}
     free_h = float((profile or {}).get("free_hours_per_month", 60.0) or 60.0)
     ordered_keys = ["E", "F", "M", "A", "My", "Jn", "Jl", "Ag", "S", "O", "N", "D"]
+    current_year = date.today().year
+
+    real_by_month: dict[int, float] = {}
+    hours_year = current_year
+    hours_source: Literal["real", "perfil"] = "perfil"
+
+    if df is not None and not df.empty and "labor_hours" in df.columns and "date_dt" in df.columns:
+        valid_h = df[(df["labor_hours"] > 0) & df["date_dt"].notna()].copy()
+        if not valid_h.empty:
+            valid_h["year_num"] = valid_h["date_dt"].dt.year.astype(int)
+            valid_h["month_num"] = valid_h["date_dt"].dt.month.astype(int)
+            if (valid_h["year_num"] == current_year).any():
+                hours_year = current_year
+            else:
+                hours_year = int(valid_h["year_num"].max())
+            year_df = valid_h[valid_h["year_num"] == hours_year]
+            grouped = year_df.groupby("month_num")["labor_hours"].sum()
+            real_by_month = {int(m): float(h) for m, h in grouped.items()}
+            if sum(real_by_month.values()) > 0:
+                hours_source = "real"
+
     out = []
-    for k in ordered_keys:
-        hrs = float(raw.get(k, 0))
+    for idx, k in enumerate(ordered_keys, start=1):
+        hrs = real_by_month.get(idx, 0.0) if hours_source == "real" else float(raw.get(k, 0))
         out.append(
             {
                 "key": k,
@@ -127,7 +152,7 @@ def _build_monthly_hours_list(profile: dict[str, Any] | None) -> list[dict[str, 
                 "overloaded": hrs > free_h and hrs > 0,
             }
         )
-    return out
+    return out, hours_source, hours_year
 
 
 # ==============================================================================
@@ -342,8 +367,8 @@ def compute_farm_overview(
                 }
             )
 
-    # Análisis de carga horaria mensual y aviso prioritario de mes punta
-    monthly_hours = _build_monthly_hours_list(profile)
+    # Análisis de carga horaria mensual (priorizando horas reales registradas en campaña)
+    monthly_hours, monthly_hours_source, monthly_hours_year = _build_monthly_hours_list(profile, df)
     overloaded = [m for m in monthly_hours if m["overloaded"]]
     workload_alert = None
     if overloaded:
@@ -388,6 +413,8 @@ def compute_farm_overview(
         "by_category": category_breakdown,
         "monthly_series": monthly_series,
         "monthly_hours": monthly_hours,
+        "monthly_hours_source": monthly_hours_source,
+        "monthly_hours_year": monthly_hours_year,
         "workload_alert": workload_alert,
         "negative_parcel_alerts": negative_parcel_alerts,
     }

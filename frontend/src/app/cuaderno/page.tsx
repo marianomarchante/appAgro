@@ -107,7 +107,7 @@ export default function CuadernoDigitalPage() {
   const [parcels, setParcels] = useState<Parcel[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>("nuevo");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("registros");
 
   // Filtros de tabla de registros
   const [filterType, setFilterType] = useState<string>("todos");

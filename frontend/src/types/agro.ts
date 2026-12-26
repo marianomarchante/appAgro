@@ -119,7 +119,7 @@ export interface VoiceQueryAnswer {
   respuesta_corta: string;
   fincas_destacadas: string[];
   elementos: VoiceQueryMatchItem[];
-  ruta_sugerida: "" | "/planing" | "/cuaderno" | "/radiografia" | "/buzon" | "/precios";
+  ruta_sugerida: "" | "/planing" | "/cuaderno" | "/radiografia" | "/cuentas" | "/buzon" | "/precios";
   texto_boton_ruta: string;
 }
 
@@ -240,6 +240,8 @@ export interface FarmOverviewResponse {
   by_category: CategoryOverview[];
   monthly_series: MonthlyPoint[];
   monthly_hours: MonthlyHourPoint[];
+  monthly_hours_source?: "real" | "perfil";
+  monthly_hours_year?: number;
   workload_alert: WorkloadAlert | null;
   negative_parcel_alerts: NegativeParcelAlert[];
   missing_gaps: MissingGap[];

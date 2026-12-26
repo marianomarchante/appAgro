@@ -332,6 +332,26 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateTransaction: (
+    id: number,
+    payload: {
+      tx_date?: string;
+      concept?: string;
+      tx_type?: "ingreso" | "gasto";
+      category?: string;
+      amount?: number;
+      parcel_id?: number | null;
+      status?: "pendiente" | "confirmado";
+      is_estimated?: boolean;
+      labor_hours?: number | null;
+    }
+  ) =>
+    request<Transaction>(`/api/transactions/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   deleteTransaction: (id: number) =>
     request<void>(`/api/transactions/${id}`, { method: "DELETE" }),
 

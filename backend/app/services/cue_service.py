@@ -300,7 +300,7 @@ def compute_cue_dashboard(
                 "level": "baja",
                 "code": "parcels_no_sigpac",
                 "title": f"{len(parcels_without_sigpac)} parcela(s) sin referencia SIGPAC",
-                "message": "Vincúlalas desde «Explotación» (tocando en el mapa) para que tu cuaderno tenga el código SIGPAC oficial completo.",
+                "message": "Vincúlalas desde «Fincas» (tocando en el mapa) para que tu cuaderno tenga el código SIGPAC oficial completo.",
             }
         )
 

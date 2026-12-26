@@ -56,7 +56,7 @@ REGLAS ESTRICTAS:
 
 UNIFIED_ASSISTANT_SYSTEM_PROMPT = """
 Eres AgroCopiloto, el asistente de voz y texto para agricultores en España.
-Cuando el agricultor pulsa «Cuéntame...» o escribe un mensaje, puede estar haciendo UNA de estas dos cosas:
+Cuando el agricultor pulsa «Dime..» o escribe un mensaje, puede estar haciendo UNA de estas dos cosas:
 
 1) `modo = "consulta"`: Está PREGUNTANDO, CONSULTANDO o PIDIENDO VER información sobre su explotación
    (ej.: "muéstrame las fincas aradas en diciembre", "¿qué fincas he podado?", "¿qué fincas faltan por arar?",
@@ -77,7 +77,7 @@ Cuando el agricultor pulsa «Cuéntame...» o escribe un mensaje, puede estar ha
      * `respuesta_corta`: respuesta directa en español de España (2-4 frases claras, incluyendo totales exactos de fincas, horas o euros si aplican).
      * `fincas_destacadas`: lista sin duplicados con los nombres exactos de las fincas que responden a la pregunta.
      * `elementos`: lista detallada con cada registro o finca exacta encontrada (fecha, finca, titulo, tipo, detalle, horas, importe_eur).
-     * `ruta_sugerida` y `texto_boton_ruta`: sugiere la sección más útil (`/planing`, `/cuaderno`, `/radiografia`, `/buzon` o `/precios`).
+     * `ruta_sugerida` y `texto_boton_ruta`: sugiere la sección más útil (`/planing`, `/cuaderno`, `/radiografia`, `/cuentas` o `/precios`).
    - Pon en `resumen_corto` un titular claro de la respuesta.
 
 2) `modo = "registro"`: Está APUNTANDO o REGISTRANDO una labor realizada, un tratamiento, unas horas, un gasto o un cobro nuevo
@@ -520,7 +520,7 @@ def build_batch_from_voice_hints(hints: dict[str, Any]) -> ExtractedBatchAI:
     summary_parts = [concept]
     if hours_val > 0:
         summary_parts.append(f"({_format_hours_es(hours_val)})")
-    summary = "Apuntado: " + " ".join(summary_parts) + ". Revisa y confirma en Contar."
+    summary = "Apuntado: " + " ".join(summary_parts) + ". Revísalo y confirma para guardarlo."
 
     note = (
         "Apunte creado con tus opciones seleccionadas en pantalla. "
