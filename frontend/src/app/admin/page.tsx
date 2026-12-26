@@ -6,12 +6,14 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Compass,
   Edit3,
   Eye,
   EyeOff,
   Loader2,
   Plus,
   Shield,
+  Sprout,
   Trash2,
   UserPlus,
   Users,
@@ -73,6 +75,8 @@ export default function AdminPage() {
     phone: "",
     email: "",
     is_active: true,
+    enable_crop_studies: false,
+    enable_decisions: false,
     seed_demo: false,
   });
 
@@ -136,6 +140,8 @@ export default function AdminPage() {
       phone: "",
       email: "",
       is_active: true,
+      enable_crop_studies: false,
+      enable_decisions: false,
       seed_demo: false,
     });
   }
@@ -152,9 +158,33 @@ export default function AdminPage() {
       phone: c.phone || "",
       email: c.email || "",
       is_active: c.is_active,
+      enable_crop_studies: Boolean(c.enable_crop_studies),
+      enable_decisions: Boolean(c.enable_decisions),
       seed_demo: false,
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handleToggleCompanyFeature(
+    c: Company,
+    field: "enable_crop_studies" | "enable_decisions"
+  ) {
+    setFeedback(null);
+    const nextVal = !c[field];
+    try {
+      await api.adminUpdateCompany(c.id, { [field]: nextVal });
+      const label = field === "enable_crop_studies" ? "Cultivos" : "Decisiones";
+      setFeedback({
+        type: "ok",
+        text: `Opción de menú «${label}» ${nextVal ? "habilitada" : "oculta"} para ${c.name}.`,
+      });
+      await Promise.all([loadAdminData(), refreshAuth()]);
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "No se pudo actualizar la opción de la empresa.",
+      });
+    }
   }
 
   async function handleSaveCompany(e: React.FormEvent) {
@@ -172,6 +202,8 @@ export default function AdminPage() {
           phone: companyForm.phone.trim() || null,
           email: companyForm.email.trim() || null,
           is_active: companyForm.is_active,
+          enable_crop_studies: companyForm.enable_crop_studies,
+          enable_decisions: companyForm.enable_decisions,
         });
         setFeedback({ type: "ok", text: "Empresa actualizada correctamente." });
       } else {
@@ -185,6 +217,8 @@ export default function AdminPage() {
           phone: companyForm.phone.trim() || undefined,
           email: companyForm.email.trim() || undefined,
           is_active: companyForm.is_active,
+          enable_crop_studies: companyForm.enable_crop_studies,
+          enable_decisions: companyForm.enable_decisions,
           seed_demo: companyForm.seed_demo,
         });
         setFeedback({
@@ -614,6 +648,42 @@ export default function AdminPage() {
               </div>
             </div>
 
+            {/* Módulos avanzados opcionales (ocultos por defecto) */}
+            <div className="bg-[#FAF8F5] border-2 border-[#EFEAE3] rounded-2xl p-4 space-y-2">
+              <p className="text-xs font-black uppercase tracking-wide text-[#4A1942]">
+                Opciones avanzadas del menú (ocultas por defecto)
+              </p>
+              <p className="text-xs font-semibold text-stone-600">
+                Activa solo las que necesite esta empresa para mantener la aplicación sencilla de usar.
+              </p>
+              <div className="flex flex-wrap gap-4 pt-1">
+                <label className="inline-flex items-center gap-2 text-sm font-extrabold text-stone-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={companyForm.enable_crop_studies}
+                    onChange={(e) =>
+                      setCompanyForm({ ...companyForm, enable_crop_studies: e.target.checked })
+                    }
+                    className="w-5 h-5 accent-[#1E6B43]"
+                  />
+                  <Sprout className="w-4 h-4 text-[#1E6B43]" />
+                  Mostrar menú «Cultivos» (Estudio de rentabilidad)
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm font-extrabold text-stone-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={companyForm.enable_decisions}
+                    onChange={(e) =>
+                      setCompanyForm({ ...companyForm, enable_decisions: e.target.checked })
+                    }
+                    className="w-5 h-5 accent-[#4A1942]"
+                  />
+                  <Compass className="w-4 h-4 text-[#4A1942]" />
+                  Mostrar menú «Decisiones» (Simuladores)
+                </label>
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-2 pt-2">
               <button
                 type="submit"
@@ -681,6 +751,36 @@ export default function AdminPage() {
                     {isCurrent && (
                       <span className="ml-auto text-[#4A1942]">● Viendo ahora</span>
                     )}
+                  </div>
+
+                  {/* Activación rápida de menús opcionales por empresa */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCompanyFeature(c, "enable_crop_studies")}
+                      className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        c.enable_crop_studies
+                          ? "bg-emerald-50 border-emerald-400 text-[#1E6B43]"
+                          : "bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200"
+                      }`}
+                      title="Pulsa para activar o desactivar el menú Cultivos en esta empresa"
+                    >
+                      <Sprout className="w-3.5 h-3.5" />
+                      Cultivos: {c.enable_crop_studies ? "Visible" : "Oculto"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCompanyFeature(c, "enable_decisions")}
+                      className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        c.enable_decisions
+                          ? "bg-purple-50 border-[#4A1942]/50 text-[#4A1942]"
+                          : "bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200"
+                      }`}
+                      title="Pulsa para activar o desactivar el menú Decisiones en esta empresa"
+                    >
+                      <Compass className="w-3.5 h-3.5" />
+                      Decisiones: {c.enable_decisions ? "Visible" : "Oculto"}
+                    </button>
                   </div>
 
                   <div className="flex flex-wrap gap-2 pt-1">

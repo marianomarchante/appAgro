@@ -34,6 +34,8 @@ class CompanyBase(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     email: str | None = Field(default=None, max_length=160)
     is_active: bool = True
+    enable_crop_studies: bool = False
+    enable_decisions: bool = False
 
 
 class CompanyCreate(CompanyBase):
@@ -50,6 +52,8 @@ class CompanyUpdate(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     email: str | None = Field(default=None, max_length=160)
     is_active: bool | None = None
+    enable_crop_studies: bool | None = None
+    enable_decisions: bool | None = None
 
 
 class CompanyOut(CompanyBase):

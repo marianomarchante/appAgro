@@ -24,6 +24,7 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "@/lib/api";
+import { useAuth } from "@/components/AuthContext";
 import type {
   MarketExplainResponse,
   MarketPriceResponse,
@@ -40,6 +41,7 @@ function formatPriceUnit(value: number, unit: string): string {
 }
 
 export default function PreciosPage() {
+  const { activeCompany } = useAuth();
   const [products, setProducts] = useState<MarketProductMeta[]>([]);
   const [selectedKey, setSelectedKey] = useState<string>("uva_vinificacion");
   const [years, setYears] = useState<number>(10);
@@ -363,13 +365,15 @@ export default function PreciosPage() {
 
             {/* Acciones directas: llevar el mal año real al simulador + explicación clara */}
             <div className="flex flex-col sm:flex-row gap-3 pt-2 border-t border-[#EFEAE3]">
-              <Link
-                href={`/simuladores?tab=mechanize&drop=${data.stats.worst_year_drop_pct}`}
-                className="flex-1 min-h-[54px] px-5 rounded-2xl bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] border-2 border-[#D4A72C] font-black text-base inline-flex items-center justify-center gap-2 shadow-sm"
-              >
-                <Compass className="w-5 h-5" />
-                Probar una caída de -{data.stats.worst_year_drop_pct}% en Tus decisiones
-              </Link>
+              {activeCompany?.enable_decisions && (
+                <Link
+                  href={`/simuladores?tab=mechanize&drop=${data.stats.worst_year_drop_pct}`}
+                  className="flex-1 min-h-[54px] px-5 rounded-2xl bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] border-2 border-[#D4A72C] font-black text-base inline-flex items-center justify-center gap-2 shadow-sm"
+                >
+                  <Compass className="w-5 h-5" />
+                  Probar una caída de -{data.stats.worst_year_drop_pct}% en Tus decisiones
+                </Link>
+              )}
 
               <button
                 type="button"

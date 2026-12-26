@@ -24,6 +24,8 @@ export interface Company {
   phone?: string | null;
   email?: string | null;
   is_active: boolean;
+  enable_crop_studies: boolean;
+  enable_decisions: boolean;
   users_count: number;
   parcels_count: number;
   created_at: string;

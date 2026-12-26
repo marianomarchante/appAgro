@@ -1373,12 +1373,14 @@ export default function TuExplotacionPage() {
               Tus horas libres al mes: <strong className="text-stone-950">{profile.free_hours_per_month} h</strong>. Los meses en rojo superan lo que te da de sí.
             </p>
           </div>
-          <Link
-            href="/simuladores?tab=mechanize"
-            className="text-sm font-black text-[#4A1942] hover:underline"
-          >
-            Simular cómo bajar horas →
-          </Link>
+          {activeCompany?.enable_decisions && (
+            <Link
+              href="/simuladores?tab=mechanize"
+              className="text-sm font-black text-[#4A1942] hover:underline"
+            >
+              Simular cómo bajar horas →
+            </Link>
+          )}
         </div>
 
         <div className="relative pt-8 pb-2">

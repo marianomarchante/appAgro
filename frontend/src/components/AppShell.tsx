@@ -85,6 +85,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const currentHelp = getHelpSectionForPath(pathname);
+  const canSeeCropStudies = Boolean(activeCompany?.enable_crop_studies);
+  const canSeeDecisions = Boolean(activeCompany?.enable_decisions);
+  const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (item.href === "/estudios") return canSeeCropStudies;
+    if (item.href === "/simuladores") return canSeeDecisions;
+    return true;
+  });
+  const isRouteDisabled =
+    (pathname === "/estudios" && !canSeeCropStudies) ||
+    (pathname === "/simuladores" && !canSeeDecisions);
+  const disabledSectionLabel = pathname === "/estudios" ? "Cultivos" : "Decisiones";
 
   return (
     <div className="min-h-screen flex flex-col pb-24 md:pb-10">
@@ -108,7 +119,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Navegación escritorio */}
           <nav className="hidden lg:flex items-center gap-1.5" aria-label="Principal">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
               return (
@@ -214,7 +225,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onPlayingChange={setHelpPlaying}
       />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">{children}</main>
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
+        {isRouteDisabled ? (
+          <div className="max-w-xl mx-auto mt-8 bg-white border-2 border-[#DFD6CC] rounded-3xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
+            <h2 className="text-2xl font-black text-stone-950">
+              Sección «{disabledSectionLabel}» no habilitada
+            </h2>
+            <p className="text-sm sm:text-base font-semibold text-stone-700">
+              Esta opción avanzada está oculta por defecto para mantener la aplicación sencilla.
+              Únicamente un administrador puede habilitarla en la configuración de la empresa.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <Link
+                href="/"
+                className="min-h-[46px] px-5 rounded-xl bg-[#4A1942] hover:bg-[#381132] text-white font-black text-sm inline-flex items-center gap-2"
+              >
+                <Home className="w-4 h-4 text-[#F2C94C]" />
+                Volver a Inicio
+              </Link>
+              {user.role === "admin" && (
+                <Link
+                  href="/admin"
+                  className="min-h-[46px] px-5 rounded-xl bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] border-2 border-[#D4A72C] font-black text-sm inline-flex items-center gap-2"
+                >
+                  <Shield className="w-4 h-4" />
+                  Habilitar en Administración
+                </Link>
+              )}
+            </div>
+          </div>
+        ) : (
+          children
+        )}
+      </main>
 
       {/* Navegación móvil inferior */}
       <nav
@@ -222,7 +265,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t-2 border-[#DFD6CC] shadow-[0_-4px_12px_rgba(0,0,0,0.08)] no-print"
       >
         <div className="flex overflow-x-auto gap-1 p-1.5">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
             return (

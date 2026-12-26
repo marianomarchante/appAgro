@@ -156,6 +156,8 @@ export const api = {
     phone?: string;
     email?: string;
     is_active?: boolean;
+    enable_crop_studies?: boolean;
+    enable_decisions?: boolean;
     seed_demo?: boolean;
   }) =>
     request<Company>("/api/admin/companies", {

@@ -177,6 +177,8 @@ def _company_to_out(db: Session, company: Company) -> CompanyOut:
         phone=company.phone,
         email=company.email,
         is_active=company.is_active,
+        enable_crop_studies=bool(company.enable_crop_studies),
+        enable_decisions=bool(company.enable_decisions),
         users_count=int(users_count),
         parcels_count=int(parcels_count),
         created_at=company.created_at,

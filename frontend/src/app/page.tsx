@@ -560,6 +560,9 @@ export default function InicioPage() {
   const pendingCount = overview?.pending_inbox_count || 0;
   const todayForecast = weather?.daily?.[0];
 
+  const canSeeCropStudies = Boolean(activeCompany?.enable_crop_studies);
+  const canSeeDecisions = Boolean(activeCompany?.enable_decisions);
+
   const selectedDropdownCount =
     (selectedLabor ? 1 : 0) + (selectedFarm ? 1 : 0) + (selectedHours ? 1 : 0);
   const hasVoiceHints = selectedDropdownCount > 0;
@@ -966,20 +969,24 @@ export default function InicioPage() {
                   <span>Cuaderno Digital (CUE)</span>
                   <ChevronRight className="w-5 h-5 shrink-0" />
                 </Link>
-                <Link
-                  href="/estudios"
-                  className="min-h-[56px] px-4 rounded-2xl bg-[#FEF9E7] hover:bg-[#FDF2C8] border-2 border-[#E5C158] font-extrabold text-sm sm:text-base text-[#381132] flex items-center justify-between"
-                >
-                  <span>Estudio cultivos</span>
-                  <ChevronRight className="w-5 h-5 shrink-0" />
-                </Link>
-                <Link
-                  href="/simuladores"
-                  className="min-h-[56px] px-4 rounded-2xl bg-[#FAF8F5] hover:bg-[#F3EFEA] border-2 border-[#DFD6CC] font-extrabold text-sm sm:text-base text-[#4A1942] flex items-center justify-between"
-                >
-                  <span>Tus decisiones</span>
-                  <ChevronRight className="w-5 h-5 shrink-0" />
-                </Link>
+                {canSeeCropStudies && (
+                  <Link
+                    href="/estudios"
+                    className="min-h-[56px] px-4 rounded-2xl bg-[#FEF9E7] hover:bg-[#FDF2C8] border-2 border-[#E5C158] font-extrabold text-sm sm:text-base text-[#381132] flex items-center justify-between"
+                  >
+                    <span>Estudio cultivos</span>
+                    <ChevronRight className="w-5 h-5 shrink-0" />
+                  </Link>
+                )}
+                {canSeeDecisions && (
+                  <Link
+                    href="/simuladores"
+                    className="min-h-[56px] px-4 rounded-2xl bg-[#FAF8F5] hover:bg-[#F3EFEA] border-2 border-[#DFD6CC] font-extrabold text-sm sm:text-base text-[#4A1942] flex items-center justify-between"
+                  >
+                    <span>Tus decisiones</span>
+                    <ChevronRight className="w-5 h-5 shrink-0" />
+                  </Link>
+                )}
                 <Link
                   href="/buzon"
                   className="min-h-[56px] px-4 rounded-2xl bg-[#FAF8F5] hover:bg-[#F3EFEA] border-2 border-[#DFD6CC] font-extrabold text-sm sm:text-base text-[#4A1942] flex items-center justify-between"
@@ -1000,59 +1007,61 @@ export default function InicioPage() {
         </div>
       </section>
 
-      {/* Barra siempre accesible de pregunta en lenguaje natural */}
-      <section className="space-y-2.5">
-        <form
-          onSubmit={handleAskSubmit}
-          className="bg-[#4A1942] rounded-full p-2 pl-5 flex items-center gap-2 shadow-lg border-2 border-[#381132]"
-        >
-          <input
-            type="text"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="¿Qué estás pensando hacer?"
-            className="flex-1 bg-transparent text-white placeholder:text-purple-200 text-base sm:text-lg font-semibold focus:outline-none min-w-0"
-          />
-          {question.trim() ? (
-            <button
-              type="submit"
-              className="w-12 h-12 rounded-full bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] flex items-center justify-center shrink-0 cursor-pointer"
-              aria-label="Preguntar decisión"
-            >
-              <Send className="w-5 h-5" />
-            </button>
-          ) : (
-            <Link
-              href="/buzon"
-              className="w-12 h-12 rounded-full bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] flex items-center justify-center shrink-0"
-              aria-label="Hablar o subir foto"
-              title="Hablar, escribir o mandar foto"
-            >
-              <Mic className="w-6 h-6" />
-            </Link>
-          )}
-        </form>
+      {/* Barra siempre accesible de pregunta en lenguaje natural (solo si Decisiones está habilitada) */}
+      {canSeeDecisions && (
+        <section className="space-y-2.5">
+          <form
+            onSubmit={handleAskSubmit}
+            className="bg-[#4A1942] rounded-full p-2 pl-5 flex items-center gap-2 shadow-lg border-2 border-[#381132]"
+          >
+            <input
+              type="text"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="¿Qué estás pensando hacer?"
+              className="flex-1 bg-transparent text-white placeholder:text-purple-200 text-base sm:text-lg font-semibold focus:outline-none min-w-0"
+            />
+            {question.trim() ? (
+              <button
+                type="submit"
+                className="w-12 h-12 rounded-full bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Preguntar decisión"
+              >
+                <Send className="w-5 h-5" />
+              </button>
+            ) : (
+              <Link
+                href="/buzon"
+                className="w-12 h-12 rounded-full bg-[#F2C94C] hover:bg-[#E5B83B] text-[#381132] flex items-center justify-center shrink-0"
+                aria-label="Hablar o subir foto"
+                title="Hablar, escribir o mandar foto"
+              >
+                <Mic className="w-6 h-6" />
+              </Link>
+            )}
+          </form>
 
-        <div className="flex flex-wrap gap-2 justify-center">
-          {[
-            firstParcelName
-              ? `Quiero preparar ${firstParcelName} para recolectarla a máquina. ¿Me compensa?`
-              : "Quiero mecanizar la recolección en 4 hectáreas. ¿Me compensa?",
-            "¿Me compensa comprar tractor de 65.000 € o seguir alquilando?",
-            "¿Merece la pena modernizar el riego con subvención del 40%?",
-          ].map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              onClick={() => router.push(`/simuladores?q=${encodeURIComponent(prompt)}`)}
-              className="text-xs sm:text-sm font-bold px-3.5 py-2 rounded-full bg-white hover:bg-[#FEF9E7] text-stone-800 border border-[#DFD6CC] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#4A1942] shrink-0" />
-              {prompt}
-            </button>
-          ))}
-        </div>
-      </section>
+          <div className="flex flex-wrap gap-2 justify-center">
+            {[
+              firstParcelName
+                ? `Quiero preparar ${firstParcelName} para recolectarla a máquina. ¿Me compensa?`
+                : "Quiero mecanizar la recolección en 4 hectáreas. ¿Me compensa?",
+              "¿Me compensa comprar tractor de 65.000 € o seguir alquilando?",
+              "¿Merece la pena modernizar el riego con subvención del 40%?",
+            ].map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => router.push(`/simuladores?q=${encodeURIComponent(prompt)}`)}
+                className="text-xs sm:text-sm font-bold px-3.5 py-2 rounded-full bg-white hover:bg-[#FEF9E7] text-stone-800 border border-[#DFD6CC] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#4A1942] shrink-0" />
+                {prompt}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <ConfirmationModal
         modal={confirmModal}
