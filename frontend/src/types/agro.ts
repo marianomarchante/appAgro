@@ -124,7 +124,7 @@ export interface VoiceQueryAnswer {
 }
 
 export interface IngestResponse {
-  intent?: "registro" | "consulta";
+  intent?: "registro" | "consulta" | "vacio";
   ai_mode: "gemini" | "fallback";
   model_used: string;
   summary: string;
@@ -844,6 +844,8 @@ export interface CueOverviewResponse {
 }
 
 export interface CueExtractResponse {
+  no_message?: boolean;
+  message?: string;
   ai_mode: "gemini" | "fallback";
   model_used: string;
   matched_parcel_id: number | null;
@@ -870,7 +872,7 @@ export interface CueExtractResponse {
     harvest_destination: string;
     cost_eur: number | null;
     notes: string;
-  };
+  } | null;
 }
 
 // ==============================================================================

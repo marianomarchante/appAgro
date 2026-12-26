@@ -1641,6 +1641,18 @@ async def ingest_audio(
     if mime == "application/octet-stream":
         mime = "audio/webm"
 
+    no_audio_msg = "No se ha recibido ningún mensaje."
+    if len(content) < 500:
+        return IngestResponse(
+            intent="vacio",
+            ai_mode="fallback",
+            model_used="silence-check",
+            summary=no_audio_msg,
+            warning=None,
+            transactions=[],
+            query_answer=None,
+        )
+
     parcels = db.query(Parcel).filter(Parcel.company_id == company.id).all()
     parcel_dicts = [
         {"id": p.id, "name": p.name, "crop_type": p.crop_type, "hectares": p.hectares, "irrigation_type": p.irrigation_type}
@@ -1683,7 +1695,27 @@ async def ingest_audio(
             snapshot,
             hints=hints if has_prompt_hints else None,
         )
-        if unified.modo == "consulta" and unified.consulta is not None:
+        if unified.modo == "sin_audio":
+            return IngestResponse(
+                intent="vacio",
+                ai_mode=ai_mode,  # type: ignore[arg-type]
+                model_used=model_used,
+                summary=no_audio_msg,
+                warning=None,
+                transactions=[],
+                query_answer=None,
+            )
+        if unified.modo == "consulta":
+            if unified.consulta is None:
+                return IngestResponse(
+                    intent="vacio",
+                    ai_mode=ai_mode,  # type: ignore[arg-type]
+                    model_used=model_used,
+                    summary=no_audio_msg,
+                    warning=None,
+                    transactions=[],
+                    query_answer=None,
+                )
             return IngestResponse(
                 intent="consulta",
                 ai_mode=ai_mode,  # type: ignore[arg-type]
@@ -1692,6 +1724,17 @@ async def ingest_audio(
                 warning=warning,
                 transactions=[],
                 query_answer=unified.consulta,
+            )
+
+        if not unified.movimientos:
+            return IngestResponse(
+                intent="vacio",
+                ai_mode=ai_mode,  # type: ignore[arg-type]
+                model_used=model_used,
+                summary=no_audio_msg,
+                warning=None,
+                transactions=[],
+                query_answer=None,
             )
 
         batch = ExtractedBatchAI(
@@ -1727,6 +1770,16 @@ async def ingest_audio(
         forced_parcel_id=resolved_parcel_id,
         allow_zero_amount=has_hints,
     )
+    if not txs:
+        return IngestResponse(
+            intent="vacio",
+            ai_mode=ai_mode,  # type: ignore[arg-type]
+            model_used=model_used,
+            summary=no_audio_msg,
+            warning=None,
+            transactions=[],
+            query_answer=None,
+        )
     return IngestResponse(
         intent="registro",
         ai_mode=ai_mode,  # type: ignore[arg-type]
@@ -3246,6 +3299,15 @@ async def cue_extract_media(
         for p in parcels
     ]
     mime = file.content_type or "application/octet-stream"
+    if mime.startswith("audio/") and len(content) < 500 and not caption.strip():
+        return {
+            "no_message": True,
+            "message": "No se ha recibido ningún mensaje.",
+            "ai_mode": "fallback",
+            "model_used": "silence-check",
+            "matched_parcel_id": None,
+            "draft": None,
+        }
     extracted, ai_mode, model_used = ai_service.extract_cue_entry_from_media(
         content=content,
         mime_type=mime,
@@ -3253,6 +3315,15 @@ async def cue_extract_media(
         parcels=p_dicts,
         caption=caption,
     )
+    if mime.startswith("audio/") and not extracted.has_content and not caption.strip():
+        return {
+            "no_message": True,
+            "message": "No se ha recibido ningún mensaje.",
+            "ai_mode": ai_mode,
+            "model_used": model_used,
+            "matched_parcel_id": None,
+            "draft": None,
+        }
     matched_parcel_id = None
     if extracted.parcel_name:
         target = extracted.parcel_name.lower()

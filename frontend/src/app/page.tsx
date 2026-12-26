@@ -262,6 +262,7 @@ export default function InicioPage() {
     type: "success" | "warning" | "error";
     text: string;
     confirmed?: boolean;
+    noMessage?: boolean;
   } | null>(null);
   const [queryAnswer, setQueryAnswer] = useState<VoiceQueryAnswer | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmationModalData | null>(null);
@@ -439,28 +440,78 @@ export default function InicioPage() {
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
+
+      // Medir nivel sonoro (RMS) durante la grabación para detectar silencio real
+      let audioCtx: AudioContext | null = null;
+      let rmsInterval: ReturnType<typeof setInterval> | null = null;
+      let maxRms = 0;
+      let rmsSamples = 0;
+      try {
+        const AudioCtxCtor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtxCtor) {
+          audioCtx = new AudioCtxCtor();
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 2048;
+          source.connect(analyser);
+          const buf = new Float32Array(analyser.fftSize);
+          rmsInterval = setInterval(() => {
+            analyser.getFloatTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i += 1) {
+              sum += buf[i] * buf[i];
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            if (rms > maxRms) maxRms = rms;
+            rmsSamples += 1;
+          }, 60);
+        }
+      } catch {
+        // Si el navegador bloquea AudioContext, el backend validará el silencio igualmente
+      }
+
       recorder.onstop = async () => {
+        if (rmsInterval) clearInterval(rmsInterval);
+        if (audioCtx) {
+          audioCtx.close().catch(() => {});
+        }
         stream.getTracks().forEach((t) => t.stop());
         if (timerRef.current) clearInterval(timerRef.current);
         setRecordSeconds(0);
         const blob = new Blob(audioChunksRef.current, { type: mimeType });
-        if (blob.size < 500) return;
+        const isPureSilence = blob.size < 500 || (rmsSamples > 0 && maxRms < 0.004);
+        if (isPureSilence) {
+          setQueryAnswer(null);
+          setVoiceFeedback({
+            type: "warning",
+            text: "No se ha recibido ningún mensaje.",
+            noMessage: true,
+          });
+          return;
+        }
         setVoiceBusy("Escuchando y analizando tu petición...");
         try {
           const ext = mimeType.includes("mp4") ? "m4a" : "webm";
           const res = await api.ingestAudio(blob, `nota_voz.${ext}`, voiceHintsRef.current);
-          if (res.intent === "consulta" && res.query_answer) {
+          if (res.intent === "vacio") {
+            setQueryAnswer(null);
+            setVoiceFeedback({
+              type: "warning",
+              text: "No se ha recibido ningún mensaje.",
+              noMessage: true,
+            });
+          } else if (res.intent === "consulta" && res.query_answer) {
             setQueryAnswer(res.query_answer);
             setVoiceFeedback(null);
-          } else {
+          } else if (res.transactions && res.transactions.length > 0) {
             setQueryAnswer(null);
-            if (res.transactions && res.transactions.length > 0) {
-              setInlinePendingTxs((prev) => {
-                const existingIds = new Set(prev.map((t) => t.id));
-                const added = res.transactions.filter((t) => !existingIds.has(t.id));
-                return [...added, ...prev];
-              });
-            }
+            setInlinePendingTxs((prev) => {
+              const existingIds = new Set(prev.map((t) => t.id));
+              const added = res.transactions.filter((t) => !existingIds.has(t.id));
+              return [...added, ...prev];
+            });
             setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
             setConfirmModal({
               id: Date.now(),
@@ -469,6 +520,13 @@ export default function InicioPage() {
               message: res.summary,
             });
             api.getOverview().then(setOverview).catch(() => {});
+          } else {
+            setQueryAnswer(null);
+            setVoiceFeedback({
+              type: "warning",
+              text: "No se ha recibido ningún mensaje.",
+              noMessage: true,
+            });
           }
         } catch (err) {
           setVoiceFeedback({
@@ -508,16 +566,21 @@ export default function InicioPage() {
     setQueryAnswer(null);
     try {
       const res = await api.ingestAudio(file, file.name, voiceHintsRef.current);
-      if (res.intent === "consulta" && res.query_answer) {
+      if (res.intent === "vacio") {
+        setQueryAnswer(null);
+        setVoiceFeedback({
+          type: "warning",
+          text: "No se ha recibido ningún mensaje.",
+          noMessage: true,
+        });
+      } else if (res.intent === "consulta" && res.query_answer) {
         setQueryAnswer(res.query_answer);
-      } else {
-        if (res.transactions && res.transactions.length > 0) {
-          setInlinePendingTxs((prev) => {
-            const existingIds = new Set(prev.map((t) => t.id));
-            const added = res.transactions.filter((t) => !existingIds.has(t.id));
-            return [...added, ...prev];
-          });
-        }
+      } else if (res.transactions && res.transactions.length > 0) {
+        setInlinePendingTxs((prev) => {
+          const existingIds = new Set(prev.map((t) => t.id));
+          const added = res.transactions.filter((t) => !existingIds.has(t.id));
+          return [...added, ...prev];
+        });
         setVoiceFeedback({ type: res.warning ? "warning" : "success", text: res.summary });
         setConfirmModal({
           id: Date.now(),
@@ -526,6 +589,13 @@ export default function InicioPage() {
           message: res.summary,
         });
         api.getOverview().then(setOverview).catch(() => {});
+      } else {
+        setQueryAnswer(null);
+        setVoiceFeedback({
+          type: "warning",
+          text: "No se ha recibido ningún mensaje.",
+          noMessage: true,
+        });
       }
     } catch (err) {
       setVoiceFeedback({
@@ -1007,7 +1077,7 @@ export default function InicioPage() {
                       )}
                       {voiceFeedback.text}
                     </span>
-                    {voiceFeedback.type !== "error" && (
+                    {voiceFeedback.type !== "error" && !voiceFeedback.noMessage && (
                       voiceFeedback.confirmed ? (
                         <Link
                           href="/cuaderno"

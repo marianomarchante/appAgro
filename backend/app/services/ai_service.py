@@ -56,7 +56,13 @@ REGLAS ESTRICTAS:
 
 UNIFIED_ASSISTANT_SYSTEM_PROMPT = """
 Eres AgroCopiloto, el asistente de voz y texto para agricultores en España.
-Cuando el agricultor pulsa «Dime..» o escribe un mensaje, puede estar haciendo UNA de estas dos cosas:
+Cuando el agricultor pulsa «Dime..» o escribe un mensaje, decide primero en cuál de estos TRES casos está:
+
+0) `modo = "sin_audio"`: El audio está en silencio, solo contiene ruido ambiente, viento, golpes, respiración o NO contiene ningún mensaje hablado inteligible.
+   REGLAS ESTRICTAS PARA `modo = "sin_audio"`:
+   - `movimientos` DEBE ir vacío (`[]`) y `consulta` DEBE ser `null`.
+   - `resumen_corto` DEBE ser exactamente: "No se ha recibido ningún mensaje."
+   - AUNQUE haya opciones seleccionadas en los desplegables de Inicio (cultivo, labor, finca u horas), si en el audio NO se oye ningún mensaje hablado real, devuelve SIEMPRE `modo = "sin_audio"`. NUNCA inventes una labor, un movimiento ni una consulta si el usuario no ha hablado.
 
 1) `modo = "consulta"`: Está PREGUNTANDO, CONSULTANDO o PIDIENDO VER información sobre su explotación
    (ej.: "muéstrame las fincas aradas en diciembre", "¿qué fincas he podado?", "¿qué fincas faltan por arar?",
@@ -741,8 +747,12 @@ def process_voice_assistant_audio(
     snapshot_json = json.dumps(farm_snapshot, ensure_ascii=False)
     prompt = (
         "Escucha atentamente el audio del agricultor.\n"
-        "Decide primero si está haciendo una CONSULTA sobre su explotación (`modo = 'consulta'`) "
-        "o si está REGISTRANDO una labor/tratamiento/gasto/cobro nuevo (`modo = 'registro'`).\n"
+        "PASO 1 OBLIGATORIO: Comprueba primero si realmente se oye voz humana con un mensaje hablado inteligible. "
+        "Si el audio es silencio, solo ruido de fondo o no contiene ningún mensaje hablado, devuelve OBLIGATORIAMENTE "
+        "`modo = 'sin_audio'`, `movimientos = []`, `consulta = null` y `resumen_corto = 'No se ha recibido ningún mensaje.'` "
+        "(ignora cualquier desplegable de apoyo en ese caso).\n"
+        "PASO 2: Si sí hay un mensaje hablado real, decide si está haciendo una CONSULTA sobre su explotación "
+        "(`modo = 'consulta'`) o si está REGISTRANDO una labor/tratamiento/gasto/cobro nuevo (`modo = 'registro'`).\n"
         f"Fecha de hoy: {date.today().isoformat()}\n"
         f"Nombre del archivo: {filename}\n"
         f"{_build_parcel_context(parcels)}"
@@ -1405,12 +1415,18 @@ def extract_cue_entry_from_media(
     if not settings.has_valid_gemini_key:
         return _heuristic_extract_cue(caption or filename, parcels), "fallback", "heuristic"
 
+    audio_silence_rule = (
+        "\nIMPORTANTE: Si el audio está en silencio, solo contiene ruido ambiente o no se escucha ningún mensaje "
+        "hablado inteligible (y no hay nota escrita), devuelve obligatoriamente `has_content = false` sin inventar datos."
+        if mime_type.startswith("audio/") and not caption.strip()
+        else ""
+    )
     prompt = (
         f"Fecha de hoy: {date.today().isoformat()}\n"
         f"{_build_parcel_context(parcels)}\n"
         f"Archivo adjunto: {filename} ({mime_type})\n"
         f"Nota del agricultor: {caption or '(sin nota adicional)'}\n"
-        "Extrae los datos para el Cuaderno Digital de Explotación (CUE)."
+        f"Extrae los datos para el Cuaderno Digital de Explotación (CUE).{audio_silence_rule}"
     )
     part = types.Part.from_bytes(data=content, mime_type=mime_type)
     cfg = types.GenerateContentConfig(

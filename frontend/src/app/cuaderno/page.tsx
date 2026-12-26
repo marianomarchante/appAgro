@@ -232,7 +232,7 @@ export default function CuadernoDigitalPage() {
   }
 
   function applyDraftToForm(
-    draft: Awaited<ReturnType<typeof api.cueExtractText>>["draft"],
+    draft: NonNullable<Awaited<ReturnType<typeof api.cueExtractText>>["draft"]>,
     matchedParcelId: number | null,
     src: "voz" | "foto"
   ) {
@@ -269,8 +269,12 @@ export default function CuadernoDigitalPage() {
     setAiFeedback(null);
     try {
       const res = await api.cueExtractText(aiNote.trim());
-      applyDraftToForm(res.draft, res.matched_parcel_id, "voz");
-      setAiFeedback("Formulario pre-rellenado automáticamente. Revisa los datos abajo y pulsa «Guardar en el Cuaderno».");
+      if (res.no_message || !res.draft) {
+        setAiFeedback("No se ha recibido ningún mensaje.");
+      } else {
+        applyDraftToForm(res.draft, res.matched_parcel_id, "voz");
+        setAiFeedback("Formulario pre-rellenado automáticamente. Revisa los datos abajo y pulsa «Guardar en el Cuaderno».");
+      }
     } catch (err) {
       setAiFeedback(err instanceof Error ? err.message : "No se pudo interpretar el texto.");
     } finally {
@@ -285,15 +289,19 @@ export default function CuadernoDigitalPage() {
     setAiFeedback(null);
     try {
       const res = await api.cueExtractMedia(file, aiNote.trim());
-      applyDraftToForm(res.draft, res.matched_parcel_id, "foto");
-      const msg = `Datos leídos de «${file.name}». Comprueba el nº de registro MAPA y dosis antes de guardar.`;
-      setAiFeedback(msg);
-      setConfirmModal({
-        id: Date.now(),
-        kind: "photo",
-        title: "Fotografía recibida y procesada",
-        message: msg,
-      });
+      if (res.no_message || !res.draft) {
+        setAiFeedback("No se ha recibido ningún mensaje.");
+      } else {
+        applyDraftToForm(res.draft, res.matched_parcel_id, "foto");
+        const msg = `Datos leídos de «${file.name}». Comprueba el nº de registro MAPA y dosis antes de guardar.`;
+        setAiFeedback(msg);
+        setConfirmModal({
+          id: Date.now(),
+          kind: "photo",
+          title: "Fotografía recibida y procesada",
+          message: msg,
+        });
+      }
     } catch (err) {
       setAiFeedback(err instanceof Error ? err.message : "No se pudo leer el archivo.");
     } finally {
@@ -315,23 +323,66 @@ export default function CuadernoDigitalPage() {
       mr.ondataavailable = (ev) => {
         if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
+
+      let audioCtx: AudioContext | null = null;
+      let rmsInterval: ReturnType<typeof setInterval> | null = null;
+      let maxRms = 0;
+      let rmsSamples = 0;
+      try {
+        const AudioCtxCtor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtxCtor) {
+          audioCtx = new AudioCtxCtor();
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 2048;
+          source.connect(analyser);
+          const buf = new Float32Array(analyser.fftSize);
+          rmsInterval = setInterval(() => {
+            analyser.getFloatTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i += 1) {
+              sum += buf[i] * buf[i];
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            if (rms > maxRms) maxRms = rms;
+            rmsSamples += 1;
+          }, 60);
+        }
+      } catch {
+        // El backend validará también el silencio
+      }
+
       mr.onstop = async () => {
+        if (rmsInterval) clearInterval(rmsInterval);
+        if (audioCtx) {
+          audioCtx.close().catch(() => {});
+        }
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        if (blob.size < 500 || (rmsSamples > 0 && maxRms < 0.004)) {
+          setAiFeedback("No se ha recibido ningún mensaje.");
+          return;
+        }
         const audioFile = new File([blob], "nota_cuaderno.webm", { type: "audio/webm" });
         setAiExtracting(true);
         setAiFeedback(null);
         try {
           const res = await api.cueExtractMedia(audioFile, aiNote.trim());
-          applyDraftToForm(res.draft, res.matched_parcel_id, "voz");
-          const msg = "Audio transcrito al Cuaderno. Revisa los campos abajo y guarda.";
-          setAiFeedback(msg);
-          setConfirmModal({
-            id: Date.now(),
-            kind: "voice",
-            title: "Nota de voz recibida y procesada",
-            message: msg,
-          });
+          if (res.no_message || !res.draft) {
+            setAiFeedback("No se ha recibido ningún mensaje.");
+          } else {
+            applyDraftToForm(res.draft, res.matched_parcel_id, "voz");
+            const msg = "Audio transcrito al Cuaderno. Revisa los campos abajo y guarda.";
+            setAiFeedback(msg);
+            setConfirmModal({
+              id: Date.now(),
+              kind: "voice",
+              title: "Nota de voz recibida y procesada",
+              message: msg,
+            });
+          }
         } catch (err) {
           setAiFeedback(err instanceof Error ? err.message : "No se pudo procesar el audio.");
         } finally {

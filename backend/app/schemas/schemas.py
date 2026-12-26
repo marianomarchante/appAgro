@@ -357,10 +357,14 @@ class VoiceQueryAnswerAI(BaseModel):
 
 
 class VoiceUnifiedAI(BaseModel):
-    """Respuesta unificada de Cuéntame: decide si el agricultor registra un apunte o hace una consulta."""
+    """Respuesta unificada de Dime: decide si hay audio inteligible, consulta o registro."""
 
-    modo: Literal["registro", "consulta"] = Field(
-        description="'consulta' si pregunta/pide ver datos de la app; 'registro' si apunta un gasto, cobro o labor nueva."
+    modo: Literal["registro", "consulta", "sin_audio"] = Field(
+        description=(
+            "'sin_audio' si el audio está en silencio, solo hay ruido o no contiene ningún mensaje hablado entendible; "
+            "'consulta' si pregunta/pide ver datos de la app; "
+            "'registro' si apunta un gasto, cobro o labor nueva."
+        )
     )
     resumen_corto: str = Field(description="Frase breve resumiendo la respuesta o lo apuntado.")
     movimientos: list[ExtractedMovementAI] = Field(default_factory=list)
@@ -368,7 +372,7 @@ class VoiceUnifiedAI(BaseModel):
 
 
 class IngestResponse(BaseModel):
-    intent: Literal["registro", "consulta"] = "registro"
+    intent: Literal["registro", "consulta", "vacio"] = "registro"
     ai_mode: Literal["gemini", "fallback"]
     model_used: str
     summary: str
@@ -673,6 +677,10 @@ class CueTextExtractRequest(BaseModel):
 class CueEntryExtractedAI(BaseModel):
     """Estructura extraída por Gemini desde nota de voz, texto o foto de envase/albarán."""
 
+    has_content: bool = Field(
+        default=True,
+        description="False únicamente si es un audio en silencio, con solo ruido o sin ningún mensaje hablado entendible.",
+    )
     entry_type: Literal["fitosanitario", "fertilizacion", "riego", "cosecha", "labor"]
     entry_date: str = Field(description="Fecha en formato YYYY-MM-DD (si dice hoy, usar fecha actual).")
     parcel_name: str = Field(default="", description="Nombre de la parcela mencionada si coincide con alguna.")
